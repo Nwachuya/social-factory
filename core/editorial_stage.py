@@ -43,19 +43,20 @@ def fetch_pexels_portrait_video(
     min_duration_sec: int,
     out_mp4: Path,
 ) -> Path | None:
-    """Fetch a single continuous Pexels portrait MP4 >= min_duration_sec (zero looping)."""
+    """Stitch multiple distinct Pexels portrait HD clips into one continuous >= min_duration_sec B-roll reel."""
     api_key = os.environ.get("PEXELS_API_KEY", "").strip()
     if not api_key or not queries:
         return None
 
+    seen_ids: set[int] = set()
     candidates: list[dict[str, Any]] = []
     for q in queries:
         qs = urllib.parse.urlencode(
             {
                 "query": q,
                 "orientation": "portrait",
-                "per_page": 15,
-                "min_duration": max(15, min_duration_sec),
+                "per_page": 20,
+                "min_duration": 10,
             }
         )
         req = urllib.request.Request(
@@ -67,46 +68,84 @@ def fetch_pexels_portrait_video(
             with urllib.request.urlopen(req, timeout=20) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             for vid in data.get("videos") or []:
-                if int(vid.get("duration") or 0) >= min_duration_sec:
+                vid_id = int(vid.get("id") or 0)
+                dur = int(vid.get("duration") or 0)
+                if vid_id and vid_id not in seen_ids and dur >= 10:
+                    seen_ids.add(vid_id)
                     candidates.append(vid)
         except Exception as exc:
             print(f"[broll] Pexels query {q!r} warning: {exc}", file=sys.stderr)
-        if len(candidates) >= 5:
-            break
 
     if not candidates:
         return None
 
-    chosen = random.choice(candidates)
-    vfiles = [
-        vf for vf in (chosen.get("video_files") or [])
-        if vf.get("file_type") == "video/mp4" and vf.get("link")
-    ]
-    if not vfiles:
+    random.shuffle(candidates)
+    target_total = max(30, min_duration_sec + 8)
+    picked_norm_clips: list[Path] = []
+    accumulated_sec = 0
+
+    for idx, vid in enumerate(candidates):
+        if accumulated_sec >= target_total or len(picked_norm_clips) >= 7:
+            break
+        vfiles = [
+            vf for vf in (vid.get("video_files") or [])
+            if vf.get("file_type") == "video/mp4" and vf.get("link")
+        ]
+        if not vfiles:
+            continue
+        vfiles.sort(key=lambda vf: abs(int(vf.get("height") or 0) - 1280))
+        raw_p = out_mp4.with_name(f"pexels_raw_{idx}.mp4")
+        norm_p = out_mp4.with_name(f"pexels_norm_{idx}.mp4")
+        clip_cap = min(int(vid.get("duration") or 22), 28)
+        try:
+            req = urllib.request.Request(vfiles[0]["link"], headers={"User-Agent": "SocialFactory-Broll/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                raw_p.write_bytes(resp.read())
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", str(raw_p),
+                    "-t", str(clip_cap),
+                    "-vf", "scale=450:800:force_original_aspect_ratio=increase,crop=450:800,fps=24",
+                    "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "22",
+                    "-pix_fmt", "yuv420p",
+                    str(norm_p),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            raw_p.unlink(missing_ok=True)
+            if norm_p.exists():
+                picked_norm_clips.append(norm_p)
+                accumulated_sec += clip_cap
+        except Exception as exc:
+            raw_p.unlink(missing_ok=True)
+            print(f"[broll] Pexels clip {idx} transcode warning: {exc}", file=sys.stderr)
+
+    if not picked_norm_clips:
         return None
-    vfiles.sort(key=lambda vf: abs(int(vf.get("height") or 0) - 1280))
-    raw_path = out_mp4.with_name("pexels_raw.mp4")
+
     try:
-        req = urllib.request.Request(vfiles[0]["link"], headers={"User-Agent": "SocialFactory-Broll/1.0"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            raw_path.write_bytes(resp.read())
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-i", str(raw_path),
-                "-t", str(min_duration_sec + 4),
-                "-vf", "scale=450:800:force_original_aspect_ratio=increase,crop=450:800,fps=24",
-                "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "22",
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-                str(out_mp4),
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        raw_path.unlink(missing_ok=True)
+        if len(picked_norm_clips) == 1:
+            shutil.move(str(picked_norm_clips[0]), str(out_mp4))
+        else:
+            concat_list = out_mp4.with_name("pexels_concat.txt")
+            concat_list.write_text("\n".join(f"file '{p}'" for p in picked_norm_clips), encoding="utf-8")
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+                    "-c", "copy", "-movflags", "+faststart", str(out_mp4),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            for p in picked_norm_clips:
+                p.unlink(missing_ok=True)
+            concat_list.unlink(missing_ok=True)
         return out_mp4 if out_mp4.exists() else None
     except Exception as exc:
-        print(f"[broll] Pexels transcode warning: {exc}", file=sys.stderr)
+        print(f"[broll] Pexels concat warning: {exc}", file=sys.stderr)
         return None
 
 
@@ -351,7 +390,7 @@ def render_editorial_4scene(
 
         pexels_queries = stage_spec.get("pexels_queries") or ("modern architecture", "city skyline")
         broll_mp4 = fetch_pexels_portrait_video(pexels_queries, math.ceil(total_sec) + 2, tmp / "broll.mp4")
-        broll_tag = f'<video id="brollVideo" src="{broll_mp4.as_uri()}" autoplay muted playsinline></video>' if broll_mp4 else ""
+        broll_tag = f'<video id="brollVideo" src="{broll_mp4.as_uri()}" autoplay muted loop playsinline></video>' if broll_mp4 else ""
         chunks = _build_word_chunks(all_words, 4)
 
         hero_stat = str(stage_spec.get("hero_stat") or "").strip()
@@ -566,7 +605,7 @@ def render_editorial_roundup(
 
         pexels_queries = stage_spec.get("pexels_queries") or ("city architecture", "modern office")
         broll_mp4 = fetch_pexels_portrait_video(pexels_queries, math.ceil(total_sec) + 2, tmp / "broll.mp4")
-        broll_tag = f'<video id="brollVideo" src="{broll_mp4.as_uri()}" autoplay muted playsinline></video>' if broll_mp4 else ""
+        broll_tag = f'<video id="brollVideo" src="{broll_mp4.as_uri()}" autoplay muted loop playsinline></video>' if broll_mp4 else ""
         chunks = _build_word_chunks(all_words, 4)
 
         teaser_rows_html = "".join(

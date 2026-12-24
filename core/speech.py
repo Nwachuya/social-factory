@@ -126,8 +126,8 @@ def normalize_for_speech(text: str, domain_pronunciations: dict[str, str] | None
     out = re.sub(r"\bAI\b", "A I", out)
     out = re.sub(r"\bEU\b", "E U", out)
     out = re.sub(r"\bCAS\b", "Czech Academy of Sciences", out)
-    # Ensure clean spacing after commas, semicolons, colons, and sentence periods so TTS pauses naturally
-    out = re.sub(r":\s*", ". ", out)
+    # Ensure clean standard spacing after punctuation without inventing choppy period fragments
+    out = re.sub(r":\s*", ", ", out)
     out = re.sub(r"([,;])(?=[A-Za-z0-9])", r"\1 ", out)
     out = re.sub(r"\.(?=[A-Z])", ". ", out)
     # Normalize spaces within paragraphs while preserving `\n\n` paragraph breath breaks

@@ -31,6 +31,10 @@ from core.speech import int_to_words, normalize_for_speech
 from projects.base import MgrRules, ProjectProfile
 
 URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+PERSONIFICATION_RE = re.compile(
+    r"\b(?:the\s+(?:flat|apartment|studio|listing|role|position|job|calculator|tool|contract|tender|menu|board)\s+(?:sits|stands|boasts|offers|flags|decides|knows|wants|runs\s+on)|it\s+flags\b)",
+    re.IGNORECASE,
+)
 CONSECUTIVE_DUP_WORD_RE = re.compile(r"\b([a-z0-9]{2,})\s+\1\b", re.IGNORECASE)
 CONSECUTIVE_DUP_BIGRAM_RE = re.compile(r"\b([a-z0-9]{2,}\s+[a-z0-9]{2,})\s+\1\b", re.IGNORECASE)
 CONSECUTIVE_DUP_TRIGRAM_RE = re.compile(r"\b([a-z0-9]{2,}\s+[a-z0-9]{2,}\s+[a-z0-9]{2,})\s+\1\b", re.IGNORECASE)
@@ -231,6 +235,9 @@ def run_hard_qa(
         failures.append("Copy contains forbidden em dash")
     if " & " in vo:
         failures.append("Voiceover contains raw '&' symbol (must write 'and')")
+    m_pers = PERSONIFICATION_RE.search(vo)
+    if m_pers:
+        failures.append(f"Inanimate personification in voiceover: '{m_pers.group(0)}'")
 
     # 1. Stutter & repetition check on intended voiceover script AND emitted TTS words
     failures.extend(detect_stutter_or_repetition(vo))
@@ -393,7 +400,7 @@ def evaluate_bundle(
             "GLOBAL AUTOMATIC REJECTION RULES (score <= 2, decision='REJECTED' IMMEDIATELY if ANY occur — NEVER pass defects as 'minor polish notes'):\n"
             "1. ANY stutter, duplicated word ('flat flat', 'the the'), or awkward repeated phrase in either the Voiceover Script or the Heard Audio Transcript, especially in the opening seconds.\n"
             "2. ANY mismatch or rounding lie between numbers/prices on screen (Caption) and numbers spoken in Voiceover (e.g. caption says 15,500 while voiceover says sixteen thousand).\n"
-            "3. ANY raw unexpanded currency code, markup symbol, mid-word truncation, or clipped/garbled opening sentence.\n"
+            "3. ANY raw unexpanded currency code, markup symbol, mid-word truncation, clipped/garbled opening sentence, personified inanimate objects ('the flat sits', 'the calculator flags'), or mechanical comma abuse.\n"
             "IMPORTANT WHISPER ASR NOTE: The Heard Audio Transcript comes from an English-only speech-to-text model (`base.en`), so non-English/Czech proper nouns, districts, streets, and restaurant names (e.g. 'Karlín' -> 'Carlin', 'Vršovice' -> 'Versavus', 'Náměstí Míru', 'U Jindřišské věže') and English homophones ('Czech' -> 'check', 'A I' -> 'AI') WILL appear phonetically spelled in the Whisper transcript. NEVER penalize or reject for Whisper's phonetic spelling of proper nouns or homophones — use the Whisper transcript strictly to verify there are no audio stutters, duplicated words, or missing sentences.\n\n"
             f"{rules.ai_rubric_instructions.strip()}\n\n"
             f"Project: {profile.project_id} ({bundle.get('content_type')})\n"

@@ -76,14 +76,14 @@ class MgrRules:
     """Project-specific @mgr-reviewer hard conditions and AI grading rubric."""
 
     required_spoken_phrases: tuple[str, ...] = ()
-    forbidden_spoken_substrings: tuple[str, ...] = ("undisclosed", "tbd")
+    forbidden_spoken_substrings: tuple[str, ...] = ("undisclosed", "tbd", "zero czech crowns")
     forbidden_caption_substrings: tuple[str, ...] = ("undisclosed",)
     forbidden_regex: Pattern[str] | None = None
     enforce_global_banned_yaml: bool = True
     require_url_on_x_and_linkedin: bool = True
     forbid_url_on_short_video_platforms: bool = True
-    min_duration_sec: float = 16.0
-    max_duration_sec: float = 105.0
+    min_duration_sec: float = 90.0
+    max_duration_sec: float = 168.0
     min_pass_score: int = 4
     ai_rubric_instructions: str = ""
     custom_validator: Callable[[dict[str, Any]], list[str]] | None = None

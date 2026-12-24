@@ -196,6 +196,16 @@ def record_live_page_walkthrough(
                     text-shadow: 0 2px 10px rgba(0,0,0,0.88), 0 1px 3px rgba(0,0,0,0.95);
                 }}
                 #sfKaraoke .sf-kw-active {{ color: {flow.accent_hex}; }}
+                #sfSelectMenu {{
+                    position: fixed; z-index: 99996; background: #1c2230; color: #f6f7fb;
+                    border: 2px solid {flow.accent_hex}; border-radius: 10px;
+                    box-shadow: 0 14px 34px rgba(0,0,0,0.65); padding: 6px 0;
+                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                    font-size: 13px; line-height: 1.35; display: none; max-width: 390px;
+                }}
+                #sfSelectMenu .sf-opt {{ padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }}
+                #sfSelectMenu .sf-opt:last-child {{ border-bottom: none; }}
+                #sfSelectMenu .sf-opt.sf-opt-sel {{ background: rgba(245, 209, 66, 0.22); font-weight: 700; }}
                 """
             )
             page.evaluate(
@@ -208,6 +218,9 @@ def record_live_page_walkthrough(
                     </svg>`;
                     const rip = document.createElement('div');
                     rip.id = 'sfRipple';
+                    const smenu = document.createElement('div');
+                    smenu.id = 'sfSelectMenu';
+                    document.body.appendChild(smenu);
                     document.body.appendChild(rip);
                     document.body.appendChild(cur);
 
@@ -280,37 +293,97 @@ def record_live_page_walkthrough(
                         }""",
                         {"sel": sel, "val": val},
                     )
-                    page.wait_for_timeout(550)
-                    page.evaluate(
-                        """({sel, val}) => {
-                            const el = document.querySelector(sel);
-                            const cur = document.getElementById('sfCursor');
-                            const rip = document.getElementById('sfRipple');
-                            if (!el) return;
-                            const r = el.getBoundingClientRect();
-                            const cx = Math.round(r.left + Math.min(r.width * 0.45, 130));
-                            const cy = Math.round(r.top + r.height * 0.52);
-                            if (cur) {
-                                cur.style.opacity = '1';
-                                cur.style.transform = `translate(${cx}px, ${cy}px)`;
-                            }
-                            if (rip) {
-                                rip.classList.remove('sf-ripple-go');
-                                rip.style.left = `${cx}px`;
-                                rip.style.top = `${cy}px`;
-                                void rip.offsetWidth;
-                                rip.classList.add('sf-ripple-go');
-                            }
-                            if (val !== '') {
-                                el.value = val;
-                                el.dispatchEvent(new Event('input', { bubbles: true }));
-                                el.dispatchEvent(new Event('change', { bubbles: true }));
-                            }
-                        }""",
-                        {"sel": sel, "val": val},
+                    page.wait_for_timeout(650)
+                    is_select = bool(
+                        page.evaluate(
+                            """({sel}) => {
+                                const el = document.querySelector(sel);
+                                return Boolean(el && el.tagName === 'SELECT');
+                            }""",
+                            {"sel": sel},
+                        )
                     )
-                    page.wait_for_timeout(hold_ms)
-                    action_spent += 0.55 + (hold_ms / 1000.0)
+                    if is_select:
+                        page.evaluate(
+                            """({sel, val}) => {
+                                const el = document.querySelector(sel);
+                                const cur = document.getElementById('sfCursor');
+                                const rip = document.getElementById('sfRipple');
+                                const menu = document.getElementById('sfSelectMenu');
+                                if (!el || !menu) return;
+                                const r = el.getBoundingClientRect();
+                                const cx = Math.round(r.left + Math.min(r.width * 0.52, 160));
+                                const cy = Math.round(r.top + r.height * 0.52);
+                                if (cur) { cur.style.opacity = '1'; cur.style.transform = `translate(${cx}px, ${cy}px)`; }
+                                if (rip) { rip.classList.remove('sf-ripple-go'); rip.style.left = `${cx}px`; rip.style.top = `${cy}px`; void rip.offsetWidth; rip.classList.add('sf-ripple-go'); }
+                                const opts = Array.from(el.options || []).slice(0, 6);
+                                menu.innerHTML = opts.map(o => `<div class="sf-opt ${o.value === val ? 'sf-opt-sel' : ''}" data-v="${o.value}">${o.textContent}</div>`).join('');
+                                menu.style.left = `${Math.max(16, Math.round(r.left))}px`;
+                                menu.style.top = `${Math.min(600, Math.round(r.bottom + 4))}px`;
+                                menu.style.width = `${Math.min(390, Math.round(r.width))}px`;
+                                menu.style.display = 'block';
+                            }""",
+                            {"sel": sel, "val": val},
+                        )
+                        page.wait_for_timeout(950)
+                        page.evaluate(
+                            """({sel, val}) => {
+                                const el = document.querySelector(sel);
+                                const cur = document.getElementById('sfCursor');
+                                const rip = document.getElementById('sfRipple');
+                                const menu = document.getElementById('sfSelectMenu');
+                                if (!el || !menu) return;
+                                const target = menu.querySelector('.sf-opt-sel') || menu.querySelector('.sf-opt');
+                                if (target) {
+                                    const tr = target.getBoundingClientRect();
+                                    const tx = Math.round(tr.left + Math.min(tr.width * 0.45, 140));
+                                    const ty = Math.round(tr.top + tr.height * 0.52);
+                                    if (cur) cur.style.transform = `translate(${tx}px, ${ty}px)`;
+                                    if (rip) { rip.classList.remove('sf-ripple-go'); rip.style.left = `${tx}px`; rip.style.top = `${ty}px`; void rip.offsetWidth; rip.classList.add('sf-ripple-go'); }
+                                }
+                                if (val !== '') {
+                                    el.value = val;
+                                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                                }
+                            }""",
+                            {"sel": sel, "val": val},
+                        )
+                        page.wait_for_timeout(700)
+                        page.evaluate("() => { const m = document.getElementById('sfSelectMenu'); if (m) m.style.display = 'none'; }")
+                        page.wait_for_timeout(hold_ms)
+                        action_spent += 2.3 + (hold_ms / 1000.0)
+                    else:
+                        page.evaluate(
+                            """({sel, val}) => {
+                                const el = document.querySelector(sel);
+                                const cur = document.getElementById('sfCursor');
+                                const rip = document.getElementById('sfRipple');
+                                if (!el) return;
+                                const r = el.getBoundingClientRect();
+                                const cx = Math.round(r.left + Math.min(r.width * 0.45, 130));
+                                const cy = Math.round(r.top + r.height * 0.52);
+                                if (cur) {
+                                    cur.style.opacity = '1';
+                                    cur.style.transform = `translate(${cx}px, ${cy}px)`;
+                                }
+                                if (rip) {
+                                    rip.classList.remove('sf-ripple-go');
+                                    rip.style.left = `${cx}px`;
+                                    rip.style.top = `${cy}px`;
+                                    void rip.offsetWidth;
+                                    rip.classList.add('sf-ripple-go');
+                                }
+                                if (val !== '') {
+                                    el.value = val;
+                                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                                }
+                            }""",
+                            {"sel": sel, "val": val},
+                        )
+                        page.wait_for_timeout(hold_ms)
+                        action_spent += 0.65 + (hold_ms / 1000.0)
                 except Exception:
                     pass
 
