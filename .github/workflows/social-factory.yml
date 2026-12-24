@@ -1,0 +1,71 @@
+name: Central Social Factory (1 Bot -> Per-Project Dedicated Slack Channels)
+
+on:
+  schedule:
+    - cron: "15 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "Optional project_id (leave empty for round-robin run-next)"
+        required: false
+        default: ""
+      slug:
+        description: "Optional item slug"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "social-factory-ledger"
+  cancel-in-progress: false
+
+jobs:
+  produce-and-deliver:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg, Playwright & edge-tts
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python3 -m pip install --upgrade pip playwright edge-tts
+          python3 -m playwright install --with-deps chromium
+
+      - name: Produce 9:16 Reel, Run Silent @mgr QA (1 Retry) & Deliver to Project's Dedicated Slack Channel
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: ${{ vars.GROQ_MODEL }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          OIT_INTERNAL_SECRET: ${{ secrets.OIT_INTERNAL_SECRET }}
+          GITHUB_RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          if [ -n "${{ inputs.project }}" ]; then
+            SLUG_ARG=""
+            if [ -n "${{ inputs.slug }}" ]; then
+              SLUG_ARG="--slug ${{ inputs.slug }}"
+            fi
+            python3 factory.py run --project "${{ inputs.project }}" $SLUG_ARG
+          else
+            python3 factory.py run-next
+          fi
+
+      - name: Commit updated central posted_ledger.json [skip ci]
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet state/posted_ledger.json; then
+            git add state/posted_ledger.json
+            git commit -m "chore(ledger): record published social reel [skip ci]"
+            git push origin HEAD:main
+          fi

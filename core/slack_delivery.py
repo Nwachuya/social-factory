@@ -1,0 +1,247 @@
+"""Per-Project Dedicated Slack Channel Delivery (Powered by 1 Central `SLACK_BOT_TOKEN`).
+
+Architecture:
+  - Only ONE `SLACK_BOT_TOKEN` is stored centrally in `22_socialFactory`.
+  - Every enrolled project routes strictly to its own dedicated Slack channel
+    (`profile.slack_channel`, e.g. `#social-openittenders`, `#social-findmeatool`),
+    resolved by name via `conversations.list` (and auto-created via `conversations.create`
+    when enrolling a new project) or taken from an exact `C0...` ID / `slack_channel_env`.
+  - Every message posted into a project's channel is pure parseable JSON carrying
+    `"status": "approved"` (with MP4 attached) or `"status": "failed_qa"` (on 2x QA failure)
+    so Make.com / n8n publishing workflows never fail `JSON.parse()` or mix brands.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Mapping
+
+from projects.base import ProjectProfile
+
+CHANNEL_ID_RE = re.compile(r"^[CG][A-Z0-9]{8,}$")
+
+
+def _slack_api_call(
+    method_name: str,
+    token: str,
+    *,
+    http_method: str = "POST",
+    params: dict[str, Any] | None = None,
+    json_body: dict[str, Any] | None = None,
+    form_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    url = f"https://slack.com/api/{method_name}"
+    if params:
+        url = f"{url}?{urllib.parse.urlencode(params)}"
+    data: bytes | None = None
+    headers = {"Authorization": f"Bearer {token}"}
+    if json_body is not None:
+        data = json.dumps(json_body).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    elif form_body is not None:
+        data = urllib.parse.urlencode(form_body).encode("utf-8")
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(url, data=data, headers=headers, method=http_method)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def normalize_channel_name(raw: str) -> str:
+    clean = re.sub(r"[^a-z0-9_-]+", "-", (raw or "").strip().lstrip("#").lower()).strip("-")
+    return clean[:80]
+
+
+def resolve_project_channel_id(
+    profile: ProjectProfile,
+    *,
+    auto_create: bool = True,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[str, str]:
+    """Return `(bot_token, resolved_channel_id)` for `profile`'s dedicated Slack channel."""
+    env = environ if environ is not None else os.environ
+    token = str(env.get("SLACK_BOT_TOKEN") or "").strip()
+
+    configured = ""
+    if profile.slack_channel_env:
+        configured = str(env.get(profile.slack_channel_env) or "").strip()
+    if not configured:
+        configured = str(profile.slack_channel or "").strip()
+    if not configured:
+        raise ValueError(f"Project '{profile.project_id}' has no dedicated slack_channel configured.")
+
+    if CHANNEL_ID_RE.match(configured):
+        return token, configured
+
+    ch_name = normalize_channel_name(configured)
+    if not token:
+        return "", ch_name
+
+    # 1. Search existing workspace channels by exact name via the single central bot token
+    cursor = ""
+    for _ in range(10):
+        params: dict[str, Any] = {
+            "types": "public_channel,private_channel",
+            "exclude_archived": "true",
+            "limit": 200,
+        }
+        if cursor:
+            params["cursor"] = cursor
+        res = _slack_api_call("conversations.list", token, http_method="GET", params=params)
+        if not res.get("ok"):
+            raise RuntimeError(f"Slack conversations.list failed: {res.get('error')}")
+        for ch in res.get("channels") or []:
+            if str(ch.get("name") or "").lower() == ch_name:
+                ch_id = str(ch["id"])
+                if not ch.get("is_member") and not ch.get("is_private"):
+                    _slack_api_call("conversations.join", token, json_body={"channel": ch_id})
+                return token, ch_id
+        cursor = str(((res.get("response_metadata") or {}).get("next_cursor") or "")).strip()
+        if not cursor:
+            break
+
+    if not auto_create:
+        raise RuntimeError(
+            f"Dedicated Slack channel '#{ch_name}' for project '{profile.project_id}' was not found."
+        )
+
+    # 2. Auto-create the project's dedicated channel so enrolling a new project needs zero manual wiring
+    created = _slack_api_call("conversations.create", token, json_body={"name": ch_name, "is_private": False})
+    if not created.get("ok"):
+        raise RuntimeError(f"Slack conversations.create('#{ch_name}') failed: {created.get('error')}")
+    ch_id = str((created.get("channel") or {}).get("id") or "")
+    return token, ch_id
+
+
+def build_publish_json(
+    profile: ProjectProfile,
+    bundle: dict[str, Any],
+    *,
+    mgr_score: int = 5,
+) -> str:
+    """Build pure parseable JSON (`status: "approved"`) for the project's dedicated Slack channel."""
+    caps = dict(bundle.get("captions") or {})
+    unified = str(bundle.get("caption") or "").strip()
+    payload = {
+        "status": "approved",
+        "project": profile.project_id,
+        "brand": profile.brand_name,
+        "channel": profile.slack_channel,
+        "mgr_score": mgr_score,
+        "slug": str(bundle.get("slug") or "reel"),
+        "kind": str(bundle.get("kind") or "single"),
+        "url": str(bundle.get("url") or ""),
+        "caption": unified,
+        "youtube_title": str(caps.get("youtube_title") or bundle.get("title") or "")[:100].strip(),
+        "youtube_caption": str(caps.get("youtube") or unified).strip(),
+        "instagram": str(caps.get("instagram") or unified).strip(),
+        "facebook": str(caps.get("facebook") or unified).strip(),
+        "linkedin": str(caps.get("linkedin") or unified).strip(),
+        "x": str(caps.get("x") or unified).strip(),
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def build_failure_json(
+    profile: ProjectProfile,
+    *,
+    reason: str,
+    run_url: str = "",
+) -> str:
+    """Build pure parseable JSON (`status: "failed_qa"`) so Make/n8n JSON parsers never crash."""
+    payload = {
+        "status": "failed_qa",
+        "project": profile.project_id,
+        "brand": profile.brand_name,
+        "channel": profile.slack_channel,
+        "reason": reason,
+        "run_url": run_url,
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def upload_approved_reel(
+    *,
+    profile: ProjectProfile,
+    bundle: dict[str, Any],
+    mp4_path: Path,
+    mgr_score: int = 5,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[bool, str]:
+    """Upload MP4 + raw parseable `status: approved` JSON to `profile`'s dedicated Slack channel."""
+    token, channel_id = resolve_project_channel_id(profile, auto_create=True, environ=environ)
+    publish_json = build_publish_json(profile, bundle, mgr_score=mgr_score)
+    if not token or not channel_id or not mp4_path.exists():
+        print(
+            f"[slack] skipping upload for {profile.project_id} (token={bool(token)} channel={channel_id!r} mp4={mp4_path.exists()})",
+            file=sys.stderr,
+        )
+        return False, channel_id
+
+    raw_bytes = mp4_path.read_bytes()
+    slug = str(bundle.get("slug") or "reel")
+    filename = f"{profile.project_id}_{slug}.mp4"
+    title = f"[{profile.brand_name}] {bundle.get('title') or slug}"[:140]
+
+    try:
+        info = _slack_api_call(
+            "files.getUploadURLExternal",
+            token,
+            form_body={"filename": filename, "length": len(raw_bytes)},
+        )
+        if not info.get("ok"):
+            print(f"[slack] getUploadURLExternal failed: {info.get('error')}", file=sys.stderr)
+            return False, channel_id
+
+        req2 = urllib.request.Request(
+            info["upload_url"],
+            data=raw_bytes,
+            headers={"Content-Type": "application/octet-stream"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req2, timeout=90) as resp2:
+            if resp2.status >= 400:
+                return False, channel_id
+
+        res3 = _slack_api_call(
+            "files.completeUploadExternal",
+            token,
+            json_body={
+                "files": [{"id": info["file_id"], "title": title}],
+                "channel_id": channel_id,
+                "initial_comment": publish_json,
+            },
+        )
+        return bool(res3.get("ok")), channel_id
+    except Exception as exc:
+        print(f"[slack] upload error for {profile.project_id}: {exc}", file=sys.stderr)
+        return False, channel_id
+
+
+def post_double_failure_alert(
+    *,
+    profile: ProjectProfile,
+    reason: str,
+    run_url: str = "",
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Post pure JSON `status: failed_qa` to `profile`'s dedicated Slack channel."""
+    token, channel_id = resolve_project_channel_id(profile, auto_create=True, environ=environ)
+    if not token or not channel_id:
+        return False
+    msg_json = build_failure_json(profile, reason=reason, run_url=run_url)
+    try:
+        res = _slack_api_call(
+            "chat.postMessage",
+            token,
+            json_body={"channel": channel_id, "text": msg_json},
+        )
+        return bool(res.get("ok"))
+    except Exception as exc:
+        print(f"[slack] failure alert error for {profile.project_id}: {exc}", file=sys.stderr)
+        return False

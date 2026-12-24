@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Central Social Factory CLI — Multi-Project 9:16 Video Studio (1 Dedicated Slack Channel Per Project).
+
+Commands:
+  python3 factory.py list-projects
+  python3 factory.py ensure-channel --project openittenders
+  python3 factory.py run --project openittenders [--slug <item_slug>] [--dry-run] [--skip-video]
+  python3 factory.py run-next [--dry-run] [--skip-video]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from core.ledger import (  # noqa: E402
+    DEFAULT_LEDGER_PATH,
+    get_posted_keys,
+    pick_next_project_id,
+    record_posted_item,
+)
+from core.mgr_gate import evaluate_bundle  # noqa: E402
+from core.recorder import record_live_page_walkthrough, verify_live_page_http  # noqa: E402
+from core.slack_delivery import (  # noqa: E402
+    build_publish_json,
+    post_double_failure_alert,
+    resolve_project_channel_id,
+    upload_approved_reel,
+)
+from core.speech import synthesize_voiceover  # noqa: E402
+from projects.base import CandidateItem, ProjectProfile  # noqa: E402
+from projects.registry import ALL_PROFILES, get_profile, list_enabled_profiles  # noqa: E402
+
+
+def produce_once_for_item(
+    profile: ProjectProfile,
+    item: CandidateItem,
+    *,
+    out_root: Path,
+    theme: str = "auto",
+    skip_video: bool = False,
+) -> dict[str, Any]:
+    """Produce voiceover + 1080x1920 MP4 + captions bundle for one CandidateItem."""
+    bundle = profile.build_copy(item)
+    item_dir = out_root / profile.project_id / item.slug
+    item_dir.mkdir(parents=True, exist_ok=True)
+
+    mp3_path = item_dir / "voiceover.mp3"
+    mp4_path = item_dir / f"{profile.project_id}_{item.slug}.mp4"
+    bundle_path = item_dir / "bundle.json"
+
+    chosen_theme = theme
+    if chosen_theme == "auto":
+        slot = datetime.now(timezone.utc).hour // 2
+        chosen_theme = "light" if (slot % 2 == 0) else "dark"
+
+    if skip_video:
+        bundle["theme"] = chosen_theme
+        bundle["duration_sec"] = 36.0
+        bundle["files"] = {"voiceover_mp3": "", "video_mp4": ""}
+    else:
+        tts_meta = synthesize_voiceover(
+            bundle["voiceover_script"],
+            mp3_path,
+            domain_pronunciations=profile.domain_pronunciations,
+            cta_hint_tokens=profile.cta_hint_tokens,
+            voice=profile.voice,
+        )
+        dur_sec = float(tts_meta["duration_sec"])
+        cta_sec = float(tts_meta["cta_start_sec"])
+        words = list(tts_meta.get("words") or [])  # type: ignore[arg-type]
+
+        record_live_page_walkthrough(
+            target_url=item.url,
+            voiceover_mp3=mp3_path,
+            output_mp4=mp4_path,
+            duration_sec=dur_sec,
+            cta_start_sec=cta_sec,
+            flow=profile.web_flow,
+            words=words,
+            theme=chosen_theme,
+        )
+        bundle["theme"] = chosen_theme
+        bundle["duration_sec"] = round(dur_sec + profile.web_flow.trailing_tail_sec, 2)
+        bundle["files"] = {
+            "voiceover_mp3": str(mp3_path),
+            "video_mp4": str(mp4_path),
+        }
+
+    bundle_path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    bundle["bundle_path"] = str(bundle_path)
+    return bundle
+
+
+def run_project_pipeline(
+    profile: ProjectProfile,
+    *,
+    target_slug: str = "",
+    out_root: Path = HERE / "output",
+    ledger_path: Path = DEFAULT_LEDGER_PATH,
+    theme: str = "auto",
+    dry_run: bool = False,
+    skip_video: bool = False,
+    max_attempts: int = 2,
+) -> dict[str, Any]:
+    """Run silent production + @mgr QA (with 1 automatic retry) + project-dedicated Slack channel delivery."""
+    posted_keys = get_posted_keys(profile.project_id, path=ledger_path)
+    candidates = profile.fetch_candidates(posted_keys)
+
+    if target_slug:
+        candidates = [c for c in candidates if c.slug == target_slug or c.item_key == target_slug]
+    else:
+        pool = list(candidates[:30])
+        random.shuffle(pool)
+        candidates = pool
+
+    if not candidates:
+        raise RuntimeError(f"No unposted live candidates available for project '{profile.project_id}'.")
+
+    verified_pool: list[CandidateItem] = []
+    for cand in candidates:
+        if skip_video or verify_live_page_http(cand.url, profile.web_flow.invalid_h1_substrings):
+            verified_pool.append(cand)
+            if len(verified_pool) >= max_attempts:
+                break
+
+    if not verified_pool:
+        raise RuntimeError(f"No candidate pages returned HTTP 200 with valid <h1> for '{profile.project_id}'.")
+
+    last_verdict: dict[str, Any] = {}
+    last_item = verified_pool[0]
+
+    for attempt_idx, item in enumerate(verified_pool[:max_attempts], start=1):
+        last_item = item
+        bundle = produce_once_for_item(
+            profile,
+            item,
+            out_root=out_root,
+            theme=theme,
+            skip_video=skip_video,
+        )
+        verdict = evaluate_bundle(
+            profile,
+            bundle,
+            check_media=not skip_video,
+            use_llm=not dry_run,
+        )
+        last_verdict = verdict
+
+        if verdict["decision"] == "APPROVED":
+            uploaded = False
+            resolved_ch = profile.slack_channel
+            score_val = int(verdict.get("score") or 5)
+            if not dry_run and not skip_video:
+                mp4_path = Path(str((bundle.get("files") or {}).get("video_mp4") or ""))
+                uploaded, resolved_ch = upload_approved_reel(
+                    profile=profile,
+                    bundle=bundle,
+                    mp4_path=mp4_path,
+                    mgr_score=score_val,
+                )
+            if not dry_run:
+                record_posted_item(
+                    project_id=profile.project_id,
+                    item_key=item.item_key,
+                    url=item.url,
+                    kind=str(bundle.get("kind") or "single"),
+                    path=ledger_path,
+                )
+                if profile.on_approved_hook is not None:
+                    profile.on_approved_hook(item, bundle)
+
+            return {
+                "ok": True,
+                "project": profile.project_id,
+                "brand": profile.brand_name,
+                "slack_channel": resolved_ch,
+                "slug": item.slug,
+                "url": item.url,
+                "attempt": attempt_idx,
+                "verdict": verdict,
+                "slack_uploaded": uploaded,
+                "publish_json": json.loads(build_publish_json(profile, bundle, mgr_score=score_val)),
+                "bundle_path": bundle.get("bundle_path"),
+            }
+
+        print(
+            f"[factory] {profile.project_id} attempt {attempt_idx}/{max_attempts} rejected ({item.slug}): {verdict.get('notes')}",
+            file=sys.stderr,
+        )
+
+    reason = str(last_verdict.get("notes") or "Failed QA checks")
+    if not dry_run:
+        post_double_failure_alert(
+            profile=profile,
+            reason=reason,
+            run_url=os.environ.get("GITHUB_RUN_URL", ""),
+        )
+    return {
+        "ok": False,
+        "project": profile.project_id,
+        "brand": profile.brand_name,
+        "slack_channel": profile.slack_channel,
+        "slug": last_item.slug,
+        "verdict": last_verdict,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Central Social Factory — Multi-Brand 9:16 Reel Producer (1 Dedicated Channel Per Project)"
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("list-projects", help="List enrolled project profiles, their dedicated Slack channel, and @mgr rules")
+
+    p_ch = sub.add_parser("ensure-channel", help="Resolve or auto-create a project's dedicated Slack channel via SLACK_BOT_TOKEN")
+    p_ch.add_argument("--project", required=True, help="Registered project_id")
+
+    p_run = sub.add_parser("run", help="Produce, QA, and deliver 1 reel to a project's dedicated Slack channel")
+    p_run.add_argument("--project", required=True, help="Registered project_id (e.g. openittenders)")
+    p_run.add_argument("--slug", default="", help="Optional specific item slug")
+    p_run.add_argument("--theme", default="auto", choices=("auto", "light", "dark"))
+    p_run.add_argument("--dry-run", action="store_true", help="Skip Slack upload and ledger mutation")
+    p_run.add_argument("--skip-video", action="store_true", help="Test feed + copy + hard @mgr copy gates without Playwright/ffmpeg")
+
+    p_next = sub.add_parser("run-next", help="Round-robin pick the next enabled project and run 1 reel")
+    p_next.add_argument("--theme", default="auto", choices=("auto", "light", "dark"))
+    p_next.add_argument("--dry-run", action="store_true")
+    p_next.add_argument("--skip-video", action="store_true")
+
+    args = parser.parse_args(argv)
+
+    if args.cmd == "list-projects":
+        rows = [
+            {
+                "project_id": p.project_id,
+                "brand_name": p.brand_name,
+                "enabled": p.enabled,
+                "slack_channel": p.slack_channel,
+                "slack_channel_env": p.slack_channel_env,
+                "site_origin": p.site_origin,
+                "spoken_domain": p.spoken_domain,
+                "web_mode": p.web_flow.mode,
+                "cta_selector": p.web_flow.cta_selector,
+                "required_spoken_phrases": list(p.mgr_rules.required_spoken_phrases),
+            }
+            for p in ALL_PROFILES.values()
+        ]
+        print(json.dumps(rows, indent=2))
+        return 0
+
+    if args.cmd == "ensure-channel":
+        profile = get_profile(args.project)
+        token, channel_id = resolve_project_channel_id(profile, auto_create=True)
+        print(
+            json.dumps(
+                {
+                    "ok": bool(token and channel_id),
+                    "project": profile.project_id,
+                    "configured_channel": profile.slack_channel,
+                    "resolved_channel_id": channel_id,
+                },
+                indent=2,
+            )
+        )
+        return 0 if (token and channel_id) else 1
+
+    if args.cmd == "run":
+        profile = get_profile(args.project)
+    else:
+        enabled_ids = [p.project_id for p in list_enabled_profiles()]
+        next_id = pick_next_project_id(enabled_ids)
+        profile = get_profile(next_id)
+
+    result = run_project_pipeline(
+        profile,
+        target_slug=getattr(args, "slug", ""),
+        theme=args.theme,
+        dry_run=args.dry_run,
+        skip_video=args.skip_video,
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

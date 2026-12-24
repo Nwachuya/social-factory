@@ -1,0 +1,206 @@
+"""Natural TTS speech helpers, number/currency/date word expansion & edge-tts synthesis."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+DEFAULT_VOICE = "en-US-AvaMultilingualNeural"
+DEFAULT_VOICE_RATE = "-4%"
+DEFAULT_VOICE_PITCH = "-2Hz"
+
+_ONES = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+    "seventeen", "eighteen", "nineteen",
+]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_MONTHS = [
+    "", "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]
+_ORDINALS = {
+    1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth",
+    6: "sixth", 7: "seventh", 8: "eighth", 9: "ninth", 10: "tenth",
+    11: "eleventh", 12: "twelfth", 13: "thirteenth", 14: "fourteenth", 15: "fifteenth",
+    16: "sixteenth", 17: "seventeenth", 18: "eighteenth", 19: "nineteenth", 20: "twentieth",
+    21: "twenty-first", 22: "twenty-second", 23: "twenty-third", 24: "twenty-fourth",
+    25: "twenty-fifth", 26: "twenty-sixth", 27: "twenty-seventh", 28: "twenty-eighth",
+    29: "twenty-ninth", 30: "thirtieth", 31: "thirty-first",
+}
+_CURRENCY_WORDS = {
+    "GBP": ("pound", "pounds"),
+    "£": ("pound", "pounds"),
+    "EUR": ("euro", "euros"),
+    "€": ("euro", "euros"),
+    "USD": ("U S dollar", "U S dollars"),
+    "$": ("dollar", "dollars"),
+    "CAD": ("Canadian dollar", "Canadian dollars"),
+    "AUD": ("Australian dollar", "Australian dollars"),
+    "CZK": ("Czech crown", "Czech crowns"),
+}
+
+
+def int_to_words(n: int) -> str:
+    if n < 0:
+        return f"minus {int_to_words(-n)}"
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        t, rem = divmod(n, 10)
+        return _TENS[t] if rem == 0 else f"{_TENS[t]}-{_ONES[rem]}"
+    if n < 1_000:
+        h, rem = divmod(n, 100)
+        return f"{_ONES[h]} hundred" if rem == 0 else f"{_ONES[h]} hundred and {int_to_words(rem)}"
+    if n < 1_000_000:
+        th, rem = divmod(n, 1_000)
+        return f"{int_to_words(th)} thousand" if rem == 0 else f"{int_to_words(th)} thousand {int_to_words(rem)}"
+    if n < 1_000_000_000:
+        m, rem = divmod(n, 1_000_000)
+        return f"{int_to_words(m)} million" if rem == 0 else f"{int_to_words(m)} million {int_to_words(rem)}"
+    b, rem = divmod(n, 1_000_000_000)
+    return f"{int_to_words(b)} billion" if rem == 0 else f"{int_to_words(b)} billion {int_to_words(rem)}"
+
+
+def year_to_words(year: int) -> str:
+    if 2000 <= year <= 2009:
+        return f"two thousand and {_ONES[year - 2000]}" if year > 2000 else "two thousand"
+    if 2010 <= year <= 2099:
+        return f"twenty {int_to_words(year - 2000)}"
+    return int_to_words(year)
+
+
+def amount_currency_to_words(amount: float, currency_code: str) -> str:
+    code = (currency_code or "").strip().upper()
+    singular, plural = _CURRENCY_WORDS.get(code, _CURRENCY_WORDS.get(currency_code, ("dollar", "dollars")))
+    if amount >= 1_000_000:
+        millions = round(amount / 1_000_000, 1)
+        whole = int(millions)
+        frac = int(round((millions - whole) * 10))
+        num_words = f"{int_to_words(whole)} million" if frac == 0 else f"{int_to_words(whole)} point {_ONES[frac]} million"
+        return f"{num_words} {plural}"
+    if amount >= 1_000:
+        thousands = int(round(amount / 1_000))
+        return f"{int_to_words(thousands)} thousand {plural}"
+    rounded = int(round(amount))
+    unit = singular if rounded == 1 else plural
+    return f"{int_to_words(rounded)} {unit}"
+
+
+def iso_date_to_words(date_str: str) -> str:
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", (date_str or "").strip())
+    if not m:
+        return ""
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if not (1 <= mo <= 12 and 1 <= d <= 31):
+        return ""
+    return f"{_MONTHS[mo]} {_ORDINALS.get(d, int_to_words(d))}, {year_to_words(y)}"
+
+
+def truncate_word_boundary(text: str, max_chars: int) -> str:
+    """Truncate text cleanly on a word boundary (never mid-word and zero '...' ellipses)."""
+    s = re.sub(r"\s+", " ", (text or "").strip())
+    if len(s) <= max_chars:
+        return s
+    cut = s[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;:-·'\"")
+    return cut or s[:max_chars]
+
+
+def normalize_for_speech(text: str, domain_pronunciations: dict[str, str] | None = None) -> str:
+    """Apply domain pronunciation replacements and strip TTS-unfriendly symbols."""
+    out = (text or "").replace("_", " ")
+    for raw_dom, spoken_dom in (domain_pronunciations or {}).items():
+        if raw_dom and spoken_dom:
+            out = re.sub(re.escape(raw_dom), spoken_dom, out, flags=re.IGNORECASE)
+    out = re.sub(r"\s+", " ", out).strip()
+    return out
+
+
+def measure_audio_duration(audio_path: Path, fallback_words: int = 75) -> float:
+    if shutil.which("ffprobe") and audio_path.exists():
+        proc = subprocess.run(
+            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(audio_path)],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode == 0:
+            try:
+                dur = float(json.loads(proc.stdout)["format"]["duration"])
+                if dur > 1.0:
+                    return dur
+            except Exception:
+                pass
+    return max(18.0, round(fallback_words / 2.4, 1))
+
+
+async def _synth_edge_tts(
+    spoken_text: str,
+    mp3_path: Path,
+    voice: str,
+    rate: str,
+    pitch: str,
+) -> tuple[list[dict[str, float | str]], list[dict[str, float | str]]]:
+    import edge_tts
+
+    communicate = edge_tts.Communicate(spoken_text, voice, rate=rate, pitch=pitch)
+    word_events: list[dict[str, float | str]] = []
+    sent_events: list[dict[str, float | str]] = []
+    with mp3_path.open("wb") as out_f:
+        async for chunk in communicate.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                out_f.write(chunk["data"])
+            elif ctype == "WordBoundary":
+                word_events.append(
+                    {
+                        "offset_sec": float(chunk.get("offset", 0)) / 10_000_000.0,
+                        "duration_sec": float(chunk.get("duration", 0)) / 10_000_000.0,
+                        "text": str(chunk.get("text") or ""),
+                    }
+                )
+            elif ctype == "SentenceBoundary":
+                sent_events.append(
+                    {
+                        "offset_sec": float(chunk.get("offset", 0)) / 10_000_000.0,
+                        "duration_sec": float(chunk.get("duration", 0)) / 10_000_000.0,
+                        "text": str(chunk.get("text") or ""),
+                    }
+                )
+    return word_events, sent_events
+
+
+def synthesize_voiceover(
+    script_text: str,
+    mp3_path: Path,
+    *,
+    domain_pronunciations: dict[str, str] | None = None,
+    cta_hint_tokens: tuple[str, ...] = (),
+    voice: str = DEFAULT_VOICE,
+    rate: str = DEFAULT_VOICE_RATE,
+    pitch: str = DEFAULT_VOICE_PITCH,
+) -> dict[str, object]:
+    """Synthesize MP3 and return duration, CTA start second, and word/sentence timings."""
+    mp3_path.parent.mkdir(parents=True, exist_ok=True)
+    spoken = normalize_for_speech(script_text, domain_pronunciations=domain_pronunciations)
+    words, sentences = asyncio.run(_synth_edge_tts(spoken, mp3_path, voice, rate, pitch))
+    duration = measure_audio_duration(mp3_path, fallback_words=len(spoken.split()))
+
+    cta_start = max(duration - 6.0, 7.0)
+    for ev in reversed(sentences or words):
+        txt = str(ev.get("text") or "").lower()
+        if any(tok.lower() in txt for tok in cta_hint_tokens if tok):
+            off = float(ev.get("offset_sec", 0.0))
+            if off > 6.5:
+                cta_start = off
+                break
+
+    return {
+        "duration_sec": duration,
+        "cta_start_sec": cta_start,
+        "words": words,
+        "sentences": sentences,
+    }
