@@ -1,8 +1,6 @@
 name: Central Social Factory (1 Bot -> Per-Project Dedicated Slack Channels)
 
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       project:
