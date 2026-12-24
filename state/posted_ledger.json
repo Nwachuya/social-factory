@@ -8,6 +8,38 @@
         "kind": "single",
         "posted_at": "2026-12-24T13:35:06.318552+00:00"
       }
+    },
+    "praguekey": {
+      "flat:realingo-24846138-bartolomejska-2-kk": {
+        "url": "https://praguekey.com/flats/realingo-24846138-bartolomejska-2-kk/",
+        "kind": "flats:editorial_broll_4scene",
+        "posted_at": "2026-12-24T16:56:49.944395+00:00"
+      },
+      "flats-roundup-2026-12-24-2": {
+        "url": "https://praguekey.com/flats/",
+        "kind": "flats:editorial_broll_roundup",
+        "posted_at": "2026-12-24T17:03:38.756173+00:00"
+      },
+      "job:ats-apify-d7bb9504-494-apify-technologies-senior-backend-engineer-core-ser": {
+        "url": "https://praguekey.com/jobs/ats-apify-d7bb9504-494-apify-technologies-senior-backend-engineer-core-ser/",
+        "kind": "jobs:editorial_broll_4scene",
+        "posted_at": "2026-12-24T17:09:15.399386+00:00"
+      },
+      "jobs-roundup-2026-12-24": {
+        "url": "https://praguekey.com/jobs/",
+        "kind": "jobs:editorial_broll_roundup",
+        "posted_at": "2026-12-24T17:17:08.057539+00:00"
+      },
+      "lunch-roundup-2026-12-23": {
+        "url": "https://praguekey.com/lunch/",
+        "kind": "lunch:editorial_broll_roundup",
+        "posted_at": "2026-12-24T17:25:07.241865+00:00"
+      },
+      "tool:tool-zivno-vs-employee": {
+        "url": "https://praguekey.com/tools/zivno-vs-employee/",
+        "kind": "tools:interactive_tool_demo",
+        "posted_at": "2026-12-24T17:41:15.043693+00:00"
+      }
     }
   }
 }
