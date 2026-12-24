@@ -305,7 +305,7 @@ def _choose_auto_content_type(now: datetime, posted_keys: set[str]) -> list[str]
     if now.weekday() < 5 and 8 <= now.hour <= 10 and today_key not in posted_keys:
         return ["lunch", "flats", "jobs", "events", "tools"]
     cycle = ["flats", "jobs", "events", "flats_roundup", "tools", "jobs_roundup"]
-    slot = (now.timetuple().tm_yday * 12 + (now.hour // 2)) % len(cycle)
+    slot = (now.timetuple().tm_yday * 144 + (now.hour * 6) + (now.minute // 10)) % len(cycle)
     return cycle[slot:] + cycle[:slot]
 
 
@@ -377,7 +377,7 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                 ]
                 unposted = [f for f in flats if f"flat:{f['slug']}" not in posted_keys]
                 if slot_kind == "flats":
-                    for fl in unposted[:8]:
+                    for fl in unposted[:50]:
                         out.append(
                             CandidateItem(
                                 item_key=f"flat:{fl['slug']}",
@@ -425,7 +425,7 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                 ]
                 unposted_j = [j for j in jobs if f"job:{j['slug']}" not in posted_keys]
                 if slot_kind == "jobs":
-                    for jb in unposted_j[:6]:
+                    for jb in unposted_j[:50]:
                         out.append(
                             CandidateItem(
                                 item_key=f"job:{jb['slug']}",
