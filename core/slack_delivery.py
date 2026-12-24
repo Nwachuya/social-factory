@@ -154,26 +154,33 @@ def build_publish_json(
     *,
     mgr_score: int = 5,
 ) -> str:
-    """Build pure parseable JSON (`status: "approved"`) for the project's dedicated Slack channel."""
+    """Build pure parseable JSON (`status: "approved"`) with explicit content_type & delivery routing metadata."""
     caps = dict(bundle.get("captions") or {})
     unified = str(bundle.get("caption") or "").strip()
-    payload = {
+    payload: dict[str, Any] = {
         "status": "approved",
         "project": profile.project_id,
         "brand": profile.brand_name,
         "channel": profile.slack_channel,
+        "content_type": str(bundle.get("content_type") or "general"),
+        "format": str(bundle.get("video_format") or "editorial_broll_4scene"),
+        "kind": str(bundle.get("kind") or "single"),
+        "delivery_urgency": str(bundle.get("delivery_urgency") or "scheduled_queue"),
+        "valid_until": str(bundle.get("valid_until") or ""),
+        "platforms": list(profile.active_platforms),
         "mgr_score": mgr_score,
         "slug": str(bundle.get("slug") or "reel"),
-        "kind": str(bundle.get("kind") or "single"),
         "url": str(bundle.get("url") or ""),
         "caption": unified,
-        "youtube_title": str(caps.get("youtube_title") or bundle.get("title") or "")[:100].strip(),
-        "youtube_caption": str(caps.get("youtube") or unified).strip(),
-        "instagram": str(caps.get("instagram") or unified).strip(),
-        "facebook": str(caps.get("facebook") or unified).strip(),
-        "linkedin": str(caps.get("linkedin") or unified).strip(),
-        "x": str(caps.get("x") or unified).strip(),
     }
+    if "telegram" in profile.active_platforms or caps.get("telegram"):
+        payload["telegram"] = str(caps.get("telegram") or unified).strip()
+    if "youtube" in profile.active_platforms or caps.get("youtube_title"):
+        payload["youtube_title"] = str(caps.get("youtube_title") or bundle.get("title") or "")[:100].strip()
+        payload["youtube_caption"] = str(caps.get("youtube") or unified).strip()
+    for plat in ("instagram", "facebook", "linkedin", "x"):
+        if plat in profile.active_platforms or caps.get(plat):
+            payload[plat] = str(caps.get(plat) or unified).strip()
     return json.dumps(payload, ensure_ascii=False)
 
 

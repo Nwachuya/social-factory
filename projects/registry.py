@@ -9,6 +9,7 @@ from typing import Iterable
 
 from projects.base import ProjectProfile
 from projects.openittenders.profile import PROFILE as OPENITTENDERS_PROFILE
+from projects.praguekey.profile import PROFILE as PRAGUEKEY_PROFILE
 
 
 def validate_profiles(profiles: Iterable[ProjectProfile]) -> dict[str, ProjectProfile]:
@@ -43,6 +44,7 @@ def validate_profiles(profiles: Iterable[ProjectProfile]) -> dict[str, ProjectPr
 ALL_PROFILES: dict[str, ProjectProfile] = validate_profiles(
     [
         OPENITTENDERS_PROFILE,
+        PRAGUEKEY_PROFILE,
     ]
 )
 

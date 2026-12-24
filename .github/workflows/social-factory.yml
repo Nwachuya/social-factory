@@ -6,9 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       project:
-        description: "Optional project_id (leave empty for round-robin run-next)"
+        description: "Optional project_id (e.g. openittenders, praguekey; empty = round-robin run-next)"
         required: false
         default: ""
+      content_type:
+        description: "Optional content_type (auto, flats, jobs, lunch, events, tools, tenders, roundup)"
+        required: false
+        default: "auto"
       slug:
         description: "Optional item slug"
         required: false
@@ -39,7 +43,7 @@ jobs:
           python3 -m pip install --upgrade pip playwright edge-tts
           python3 -m playwright install --with-deps chromium
 
-      - name: Produce 9:16 Reel, Run Silent @mgr QA (1 Retry) & Deliver to Project's Dedicated Slack Channel
+      - name: Produce Multi-Format 9:16 Reel, Run Silent @mgr QA (1 Retry) & Deliver to Project Slack Channel
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -50,11 +54,12 @@ jobs:
           GITHUB_RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
           if [ -n "${{ inputs.project }}" ]; then
+            CTYPE="${{ inputs.content_type || 'auto' }}"
             SLUG_ARG=""
             if [ -n "${{ inputs.slug }}" ]; then
               SLUG_ARG="--slug ${{ inputs.slug }}"
             fi
-            python3 factory.py run --project "${{ inputs.project }}" $SLUG_ARG
+            python3 factory.py run --project "${{ inputs.project }}" --content-type "$CTYPE" $SLUG_ARG
           else
             python3 factory.py run-next
           fi

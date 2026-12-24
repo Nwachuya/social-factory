@@ -86,9 +86,10 @@ def record_live_page_walkthrough(
     cta_start_sec: float,
     flow: WebFlowConfig,
     words: list[dict[str, Any]] | None = None,
+    demo_actions: list[dict[str, Any]] | None = None,
     theme: str = "dark",
 ) -> Path:
-    """Record a 9:16 mobile page walkthrough synced to voiceover timing and mux to 1080x1920 MP4."""
+    """Record Format 3 (`interactive_tool_demo`): live mobile calculator/tool interaction with visible cursor."""
     from playwright.sync_api import sync_playwright
 
     if not shutil.which("ffmpeg"):
@@ -140,6 +141,18 @@ def record_live_page_walkthrough(
                         el.click(timeout=1500)
                 except Exception:
                     pass
+
+            if flow.wait_until_h1_not_loading:
+                for _ in range(18):
+                    cur_h1 = str(
+                        page.evaluate(
+                            f"() => (document.querySelector({json.dumps(flow.hero_selector)})?.innerText || '').trim()"
+                        )
+                        or ""
+                    )
+                    if cur_h1 and not cur_h1.lower().startswith("loading"):
+                        break
+                    page.wait_for_timeout(300)
 
             page.wait_for_timeout(350)
 
@@ -249,7 +262,60 @@ def record_live_page_walkthrough(
             page.evaluate("window.scrollTo(0, 0)")
             page.wait_for_timeout(int(flow.hero_hold_sec * 1000))
 
-            # Locate target CTA scroll position
+            # Optional Interactive Tool Actions (cursor moves, fills real input values, triggers live recalculation)
+            action_spent = 0.0
+            for act in demo_actions or []:
+                sel = str(act.get("selector") or "").strip()
+                val = str(act.get("value") or "")
+                hold_ms = int(float(act.get("pause_sec") or 1.4) * 1000)
+                if not sel:
+                    continue
+                try:
+                    page.evaluate(
+                        """({sel, val}) => {
+                            const el = document.querySelector(sel);
+                            if (!el) return;
+                            const absY = el.getBoundingClientRect().top + window.scrollY;
+                            window.scrollTo({ top: Math.max(0, Math.round(absY - window.innerHeight * 0.38)), behavior: 'smooth' });
+                        }""",
+                        {"sel": sel, "val": val},
+                    )
+                    page.wait_for_timeout(550)
+                    page.evaluate(
+                        """({sel, val}) => {
+                            const el = document.querySelector(sel);
+                            const cur = document.getElementById('sfCursor');
+                            const rip = document.getElementById('sfRipple');
+                            if (!el) return;
+                            const r = el.getBoundingClientRect();
+                            const cx = Math.round(r.left + Math.min(r.width * 0.45, 130));
+                            const cy = Math.round(r.top + r.height * 0.52);
+                            if (cur) {
+                                cur.style.opacity = '1';
+                                cur.style.transform = `translate(${cx}px, ${cy}px)`;
+                            }
+                            if (rip) {
+                                rip.classList.remove('sf-ripple-go');
+                                rip.style.left = `${cx}px`;
+                                rip.style.top = `${cy}px`;
+                                void rip.offsetWidth;
+                                rip.classList.add('sf-ripple-go');
+                            }
+                            if (val !== '') {
+                                el.value = val;
+                                el.dispatchEvent(new Event('input', { bubbles: true }));
+                                el.dispatchEvent(new Event('change', { bubbles: true }));
+                            }
+                        }""",
+                        {"sel": sel, "val": val},
+                    )
+                    page.wait_for_timeout(hold_ms)
+                    action_spent += 0.55 + (hold_ms / 1000.0)
+                except Exception:
+                    pass
+
+            # Locate target CTA / result scroll position
+            cur_scroll_y = int(page.evaluate("() => Math.round(window.scrollY)") or 0)
             cta_y = int(
                 page.evaluate(
                     """(ctaSel) => {
@@ -264,9 +330,9 @@ def record_live_page_walkthrough(
             )
 
             # Beat 2: Smooth continuous scroll arriving at CTA right when spoken CTA begins
-            eff_cta_start = max(cta_start_sec, flow.hero_hold_sec + 3.5)
-            scroll_sec = max(eff_cta_start - flow.hero_hold_sec, 3.5)
-            _smooth_scroll(0, cta_y, scroll_sec)
+            eff_cta_start = max(cta_start_sec, flow.hero_hold_sec + action_spent + 2.2)
+            scroll_sec = max(eff_cta_start - (flow.hero_hold_sec + action_spent), 2.2)
+            _smooth_scroll(cur_scroll_y, cta_y, scroll_sec)
 
             # Beat 3: Glide visible cursor onto CTA button + click ripple + trailing hold
             page.evaluate(
@@ -296,7 +362,7 @@ def record_live_page_walkthrough(
                 flow.cta_selector,
             )
 
-            elapsed = flow.hero_hold_sec + scroll_sec + 0.85
+            elapsed = flow.hero_hold_sec + action_spent + scroll_sec + 0.85
             remaining_hold = max((duration_sec - elapsed) + flow.trailing_tail_sec, 2.5)
             page.wait_for_timeout(int(remaining_hold * 1000))
 

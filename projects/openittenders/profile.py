@@ -1,25 +1,33 @@
-"""Open IT Tenders (`https://openittenders.com`) profile for Central Social Factory.
+"""Open IT Tenders (`https://openittenders.com`) profile for Central Social Factory (`#openittenders` C0D0UMGN1EC).
 
-Reads open enriched tenders straight from the public snapshot endpoint
-(`https://openittenders.com/api/public/active-snapshot` — zero DB secrets required!),
-maps Open IT Tenders' mobile walkthrough choreography (`#inlineTrialSubmit` / `#trial-access`),
-and enforces Open IT Tenders' exact @mgr-reviewer OpSec & copy rules.
+Produces animated 9:16 Pexels B-roll reels (never plain scroll recordings):
+  1. `single`  -> `editorial_broll_4scene` (4-scene tender deep-dive: Hook -> Deliverables -> Gates/Stack -> 3-Day Trial CTA)
+  2. `roundup` -> `editorial_broll_roundup` (Top 3 open IT tenders by market)
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from core.speech import amount_currency_to_words, iso_date_to_words, truncate_word_boundary
-from projects.base import CandidateItem, MgrRules, ProjectProfile, WebFlowConfig
+from projects.base import BrandVisuals, CandidateItem, MgrRules, ProjectProfile, WebFlowConfig
 
 SITE_ORIGIN = "https://openittenders.com"
 SNAPSHOT_URL = f"{SITE_ORIGIN}/api/public/active-snapshot"
+
+OIT_LOGO_SVG = (
+    '<svg viewBox="0 0 384 288" width="22" height="16.5" aria-hidden="true">'
+    '<path fill="currentColor" fill-rule="evenodd" d="M 86 0 L 384 0 L 384 46 L 340 46 L 340 288 '
+    'L 294 288 L 294 46 L 172 46 L 172 202 A 86 86 0 0 1 86 288 A 86 86 0 0 1 0 202 L 0 86 '
+    'A 86 86 0 0 1 86 0 Z M 86 46 A 40 40 0 0 0 46 86 L 46 202 A 40 40 0 0 0 126 202 L 126 86 '
+    'A 40 40 0 0 0 86 46 Z" />'
+    '<rect x="210" y="84" width="46" height="204" fill="var(--accent)" />'
+    "</svg>"
+)
 
 OPSEC_FORBIDDEN_RE = re.compile(
     r"\b(astro|github pages|github\.io|sqlite|python|node\.?js|cloudflare|d1|wrangler|"
@@ -35,14 +43,13 @@ NON_ENGLISH_RE = re.compile(
     re.IGNORECASE,
 )
 
-REGION_SPOKEN = {
-    "UK": "the United Kingdom",
-    "GB": "the United Kingdom",
-    "US": "the United States",
-    "IE": "Ireland",
-    "AU": "Australia",
-    "CA": "Canada",
-    "EU": "Europe",
+REGION_META = {
+    "UK": ("UK", "the United Kingdom", ("London skyline aerial", "modern software office")),
+    "US": ("US", "the United States", ("New York skyline aerial", "Washington DC architecture")),
+    "IE": ("Ireland", "Ireland", ("Dublin city architecture", "software engineering office")),
+    "AU": ("Australia", "Australia", ("Sydney skyline", "Melbourne city architecture")),
+    "CA": ("Canada", "Canada", ("Toronto skyline", "Vancouver city aerial")),
+    "EU": ("European", "Europe", ("European city skyline", "modern corporate architecture")),
 }
 
 CLOSERS = (
@@ -63,20 +70,20 @@ def _clean_spoken_title(title: str, buyer: str = "") -> str:
     return t or "Public Sector Software and Cloud Contract"
 
 
-def _clean_complete_sentence(text: str, max_chars: int = 210) -> str:
+def _clean_complete_sentence(text: str, max_chars: int = 200) -> str:
     cleaned = re.sub(r"\s+", " ", (text or "").replace("—", ", ").strip())
     cleaned = re.sub(r"\b[A-Z]{2,6}[-/]?\d{3,6}\b\s*[-:–]?\s*", "", cleaned).strip()
     if not cleaned:
         return ""
     sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip() and s.strip()[-1] in ".!?"]
     if not sents:
-        return ""
+        return truncate_word_boundary(cleaned, max_chars) + "."
     out: list[str] = []
     total = 0
     for s in sents:
         if "..." in s or "…" in s:
             continue
-        if not out and len(s) <= 280:
+        if not out and len(s) <= 270:
             out.append(s)
             total += len(s)
         elif total + len(s) + 1 <= max_chars:
@@ -87,39 +94,69 @@ def _clean_complete_sentence(text: str, max_chars: int = 210) -> str:
     return " ".join(out)
 
 
-def fetch_openittenders_candidates(posted_keys: set[str]) -> list[CandidateItem]:
-    """Fetch open, English-only tenders from the public snapshot excluding already-posted slugs."""
-    url = f"{SNAPSHOT_URL}?v={int(datetime.now(timezone.utc).timestamp())}"
+def fetch_openittenders_candidates(posted_keys: set[str], content_type: str = "auto") -> list[CandidateItem]:
+    now = datetime.now(timezone.utc)
+    url = f"{SNAPSHOT_URL}?v={int(now.timestamp())}"
     req = urllib.request.Request(
         url,
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Accept": "application/json",
-        },
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
         data = json.loads(resp.read().decode("utf-8"))
 
+    tenders = [
+        t for t in (data.get("tenders") or [])
+        if t.get("slug")
+        and t.get("title")
+        and not t.get("is_closed")
+        and not NON_ENGLISH_RE.search(f"{t.get('title','')} {t.get('summary','')}")
+        and (not isinstance(t.get("days_remaining"), (int, float)) or t["days_remaining"] >= 4)
+    ]
+
+    req_mode = (content_type or "auto").strip().lower()
+    want_roundup = req_mode == "roundup" or (req_mode == "auto" and (now.hour // 2) % 3 == 2)
+
     candidates: list[CandidateItem] = []
-    for t in data.get("tenders") or []:
-        slug = str(t.get("slug") or "").strip()
-        title = str(t.get("title") or "").strip()
-        if not slug or not title or slug in posted_keys or t.get("is_closed"):
+
+    if want_roundup:
+        for mkt in ("UK", "US", "CA", "IE", "AU", "EU"):
+            rkey = f"roundup-{mkt.lower()}-{now.strftime('%Y-%m-%d')}"
+            if rkey in posted_keys:
+                continue
+            m_pool = [t for t in tenders if str(t.get("region") or "").upper() == mkt]
+            if len(m_pool) >= 3:
+                candidates.append(
+                    CandidateItem(
+                        item_key=rkey,
+                        slug=rkey,
+                        title=f"Top 3 {mkt} Public IT Tenders Open for Bids",
+                        url=f"{SITE_ORIGIN}/region/{mkt.lower()}/",
+                        content_type="tenders_roundup",
+                        video_format="editorial_broll_roundup",
+                        kind="roundup",
+                        delivery_urgency="scheduled_queue",
+                        valid_until=(now + timedelta(days=7)).strftime("%Y-%m-%dT23:59:00Z"),
+                        meta={"market": mkt, "tenders": m_pool[:3]},
+                    )
+                )
+
+    for t in tenders:
+        slug = str(t["slug"]).strip()
+        if slug in posted_keys:
             continue
-        if NON_ENGLISH_RE.search(f"{title} {t.get('summary') or ''}"):
-            continue
-        days_rem = t.get("days_remaining")
-        if isinstance(days_rem, (int, float)) and days_rem < 3:
-            continue
+        dl = str(t.get("deadline_at") or "")[:10]
+        valid_until = f"{dl}T23:59:00Z" if len(dl) == 10 else (now + timedelta(days=14)).strftime("%Y-%m-%dT23:59:00Z")
         candidates.append(
             CandidateItem(
                 item_key=slug,
                 slug=slug,
-                title=title,
+                title=str(t["title"]).strip(),
                 url=f"{SITE_ORIGIN}/tender/{slug}/",
+                content_type="tenders",
+                video_format="editorial_broll_4scene",
+                kind="single",
+                delivery_urgency="scheduled_queue",
+                valid_until=valid_until,
                 summary=str(t.get("summary") or "").strip(),
                 meta=t,
             )
@@ -127,71 +164,135 @@ def fetch_openittenders_candidates(posted_keys: set[str]) -> list[CandidateItem]
     return candidates
 
 
-def build_openittenders_copy(item: CandidateItem) -> dict[str, Any]:
-    """Build solution-first, OpSec-clean spoken script and 5-platform captions."""
+def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
+    slot = datetime.now(timezone.utc).hour // 2
+    closer = CLOSERS[slot % len(CLOSERS)]
+
+    if item.video_format == "editorial_broll_roundup":
+        mkt = str(item.meta["market"]).upper()
+        m_label, m_spoken, pexels_q = REGION_META.get(mkt, ("Public Sector", "the public sector", ("modern software office",)))
+        t_list = item.meta["tenders"]
+        ordinals = ("one", "two", "three")
+        segments: list[tuple[str, str]] = [
+            ("cover", f"Here are three open public technology contracts in {m_spoken} accepting agency proposals.")
+        ]
+        cards: list[dict[str, Any]] = []
+        for idx, t in enumerate(t_list[:3], 1):
+            buyer = str((t.get("buyer") or {}).get("name") or "Public Buyer").strip()
+            if buyer.isupper() and len(buyer) > 6:
+                buyer = buyer.title()
+            c_title = _clean_spoken_title(str(t.get("title") or ""), buyer)
+            b_obj = t.get("budget") or {}
+            amt = float(b_obj.get("amount") or 0) if b_obj.get("amount") else 0.0
+            curr = str(b_obj.get("currency") or "EUR").upper()
+            b_disp = f"{curr} {int(round(amt)):,}" if amt > 0 else "Active Bid"
+            b_spoken = f"{amount_currency_to_words(amt, curr)} for " if amt > 0 else "an open contract for "
+            dl = str(t.get("deadline_at") or "")[:10]
+            dl_spoken = f", closing {iso_date_to_words(dl)}" if dl else ""
+            days = t.get("days_remaining")
+            badge = f"{int(days)} DAYS LEFT" if isinstance(days, (int, float)) and days > 0 else "OPEN BID"
+            segments.append((f"item_{idx}", f"Number {ordinals[idx - 1]}: {buyer}, {b_spoken}{c_title}{dl_spoken}."))
+            cards.append(
+                {
+                    "rank": f"0{idx}",
+                    "badge": badge,
+                    "eyebrow": f"{buyer} · {mkt}",
+                    "title": truncate_word_boundary(c_title, 74),
+                    "teaser_left": truncate_word_boundary(buyer, 26),
+                    "teaser_right": b_disp,
+                    "metrics": [("VALUE", b_disp), ("CLOSES", dl or "Open")],
+                    "summary": _clean_complete_sentence(str(t.get("summary") or ""), 135),
+                }
+            )
+        segments.append(("cta", closer))
+        headline = f"Top 3 {m_label} Public IT Contracts Open for Bids"
+        teaser_line = " · ".join(f"{c['teaser_left']} ({c['teaser_right']})" for c in cards)
+        unified = f"{truncate_word_boundary(headline, 108)}\n{truncate_word_boundary(teaser_line, 88)}\nFull briefs at openittenders.com (link in bio)"
+        stage_spec = {
+            "top_tag": f"{m_label.upper()} ROUNDUP",
+            "cover_kicker": f"{m_label.upper()} PUBLIC IT TENDERS",
+            "headline": headline,
+            "cover_sub": "Verified software, cloud, cyber, and AI contracts accepting proposals.",
+            "pexels_queries": pexels_q,
+            "cards": cards,
+            "cta_kicker": "FULL BRIEF & PORTAL LINKS",
+            "cta_heading": "Open extracted bid briefs & buyer portals",
+            "cta_sub": "Deliverables, mandatory security gates, and matched daily alerts across 6 English markets.",
+            "cta_button": "Start 3-day free trial",
+            "cta_foot": "Share with an agency partner who bids on public contracts",
+            "segments": segments,
+        }
+        return {
+            "project": "openittenders",
+            "content_type": "tenders_roundup",
+            "video_format": "editorial_broll_roundup",
+            "kind": "roundup",
+            "delivery_urgency": item.delivery_urgency,
+            "valid_until": item.valid_until,
+            "slug": item.slug,
+            "title": headline,
+            "url": item.url,
+            "voiceover_script": " ".join(s for _, s in segments),
+            "caption": unified,
+            "captions": {
+                "youtube_title": truncate_word_boundary(headline, 95),
+                "youtube": unified,
+                "instagram": unified,
+                "facebook": unified,
+                "x": f"{truncate_word_boundary(f'{headline} · {teaser_line}', 215)}\n{item.url}",
+                "linkedin": f"{headline}:\n{teaser_line}\n\nInspect the extracted briefs: {item.url}",
+            },
+            "stage_spec": stage_spec,
+        }
+
+    # Single Tender 4-Scene Deep-Dive (`editorial_broll_4scene`)
     t = item.meta
     buyer = str((t.get("buyer") or {}).get("name") or "A public sector buyer").strip()
     if buyer.isupper() and len(buyer) > 6:
         buyer = buyer.title()
     region_code = str(t.get("region") or t.get("country_code") or "UK").upper()
-    spoken_market = REGION_SPOKEN.get(region_code, "the public sector")
+    m_label, spoken_market, pexels_q = REGION_META.get(region_code, ("Public", "the public sector", ("modern software office",)))
     clean_title = _clean_spoken_title(item.title, buyer)
 
     budget = t.get("budget") or {}
-    amt = budget.get("amount")
-    curr = str(budget.get("currency") or "").upper()
-    spoken_budget = ""
-    visual_budget = ""
-    if amt:
-        try:
-            f_amt = float(amt)
-            if f_amt > 0:
-                spoken_budget = amount_currency_to_words(f_amt, curr or "EUR")
-                visual_budget = f"{curr or 'EUR'} {int(round(f_amt)):,}"
-        except Exception:
-            pass
+    amt = float(budget.get("amount") or 0) if budget.get("amount") else 0.0
+    curr = str(budget.get("currency") or "EUR").upper()
+    spoken_budget = amount_currency_to_words(amt, curr) if amt > 0 else ""
+    visual_budget = f"{curr} {int(round(amt)):,}" if amt > 0 else ""
 
     deadline_raw = str(t.get("deadline_at") or "").strip()
     spoken_deadline = iso_date_to_words(deadline_raw)
     visual_deadline = deadline_raw[:10] if len(deadline_raw) >= 10 else ""
+    days = t.get("days_remaining")
+    days_badge = f"{int(days)} DAYS LEFT" if isinstance(days, (int, float)) and days > 0 else "OPEN TENDER"
 
     bp = t.get("brief_preview") or {}
-    first_deliv = _clean_complete_sentence(str(bp.get("first_deliverable") or ""), max_chars=180)
-    summary_sent = _clean_complete_sentence(item.summary, max_chars=190)
-
-    slot = datetime.now(timezone.utc).hour // 2
-    closer = CLOSERS[slot % len(CLOSERS)]
-
-    # Solution-first spoken voiceover (Variant A with disclosed budget, Variant B without budget)
-    parts: list[str] = []
-    if spoken_budget:
-        parts.append(
-            f"{buyer} in {spoken_market} has opened a {spoken_budget} technology contract for {clean_title}."
-        )
-    else:
-        parts.append(
-            f"{buyer} in {spoken_market} has opened a public technology contract for {clean_title}."
-        )
-
-    if first_deliv:
-        parts.append(f"The scope includes {first_deliv[0].lower() + first_deliv[1:] if first_deliv else ''}")
-    elif summary_sent:
-        parts.append(summary_sent)
-
+    first_deliv = _clean_complete_sentence(str(bp.get("first_deliverable") or ""), 175)
+    summary_sent = _clean_complete_sentence(item.summary, 185)
     deliv_cnt = int(bp.get("deliverables_count") or 0)
     gates_cnt = int(bp.get("mandatory_gates_count") or 0)
-    if deliv_cnt > 1 and gates_cnt > 0:
-        parts.append(
-            f"We extracted all {deliv_cnt} technical deliverables and {gates_cnt} mandatory eligibility gates so you can qualify the bid before writing a proposal."
+    qs_cnt = int(bp.get("questions_count") or 0)
+    docs_cnt = int(bp.get("documents_count") or 0)
+    tech_list = [str(x).strip() for x in (bp.get("tech_stack_preview") or []) if str(x).strip()]
+    cat_tags = [str(c).replace("-", " ").title() for c in ((t.get("taxonomy") or {}).get("categories") or [])[:3] if c]
+
+    s1 = (
+        f"{buyer} in {spoken_market} has opened a {spoken_budget} technology contract for {clean_title}."
+        if spoken_budget
+        else f"{buyer} in {spoken_market} has opened a public technology contract for {clean_title}."
+    )
+    s2 = first_deliv or summary_sent or f"The buyer is accepting agency proposals for {clean_title}."
+    s3_parts = []
+    if deliv_cnt > 1 or gates_cnt > 0:
+        s3_parts.append(
+            f"We extracted {max(deliv_cnt, 1)} technical deliverables and {max(gates_cnt, 1)} eligibility gates from the specification pack."
         )
-
     if spoken_deadline:
-        parts.append(f"Proposals close on {spoken_deadline}.")
+        s3_parts.append(f"Proposals close on {spoken_deadline}.")
+    s3 = " ".join(s3_parts) or "Check the full qualification brief for mandatory certifications and submission steps."
 
-    parts.append(closer)
-    voiceover = " ".join(p.strip() for p in parts if p.strip()).replace("—", ", ")
+    segments = [("hook", s1), ("breakdown", s2), ("signals", s3), ("cta", closer)]
 
-    # Multi-line captions (word-boundary truncated; zero URLs on short-video platforms; direct URL on X & LinkedIn)
     line1 = truncate_word_boundary(f"{visual_budget + ' · ' if visual_budget else ''}{clean_title}", 112)
     line2 = truncate_word_boundary(f"Buyer: {buyer} ({region_code})", 80)
     line3 = (
@@ -200,29 +301,73 @@ def build_openittenders_copy(item: CandidateItem) -> dict[str, Any]:
         else "Full qualification brief at openittenders.com (link in bio)"
     )
     unified_caption = f"{line1}\n{line2}\n{line3}"
-
-    x_head = f"{line1}\n{line2}"
-    if visual_deadline:
-        x_head += f" · Closes {visual_deadline}"
+    x_head = f"{line1}\n{line2}" + (f" · Closes {visual_deadline}" if visual_deadline else "")
     x_caption = f"{truncate_word_boundary(x_head, 215)}\n{item.url}"
-
     linkedin_caption = (
         f"{buyer} ({region_code}) published an open public-sector IT tender for {clean_title}"
         f"{f' valued at {visual_budget}' if visual_budget else ''}"
         f"{f', closing {visual_deadline}' if visual_deadline else ''}.\n\n"
         f"Review the extracted deliverables, eligibility gates, and buyer portal details: {item.url}"
     )
-
     yt_suffix = f" ({region_code} Public IT Tender)"
     yt_title = f"{truncate_word_boundary(clean_title, 98 - len(yt_suffix))}{yt_suffix}"
 
+    breakdown_rows = []
+    if first_deliv:
+        breakdown_rows.append(truncate_word_boundary(first_deliv, 95))
+    if deliv_cnt > 1:
+        breakdown_rows.append(f"+{deliv_cnt - 1} additional deliverables extracted in full brief")
+    if gates_cnt > 0:
+        breakdown_rows.append(f"{gates_cnt} mandatory eligibility & security gates verified")
+    if docs_cnt > 0 or qs_cnt > 0:
+        breakdown_rows.append(
+            f"{qs_cnt} buyer clarification questions & {max(docs_cnt, 1)} tender pack documents"
+            if qs_cnt
+            else f"{docs_cnt} primary specification documents linked"
+        )
+    if not breakdown_rows:
+        breakdown_rows.append("Structured deliverables, eligibility gates, and buyer portal link")
+
+    stage_spec = {
+        "top_tag": f"LIVE {m_label.upper()} TENDER",
+        "pexels_queries": pexels_q,
+        "hero_stat_label": "ESTIMATED CONTRACT VALUE" if visual_budget else "",
+        "hero_stat": visual_budget,
+        "hero_kicker": f"{region_code} · {days_badge}",
+        "hero_title": truncate_word_boundary(clean_title, 76),
+        "hero_sub": f"{buyer} · {m_label}",
+        "breakdown_kicker": "EXTRACTED BID BRIEF",
+        "breakdown_heading": f"What {truncate_word_boundary(buyer, 28)} Needs",
+        "breakdown_summary": truncate_word_boundary(summary_sent, 130),
+        "breakdown_items": breakdown_rows,
+        "signals_kicker": "QUALIFICATION & TIMELINE",
+        "signals_heading": "Before You Write a Proposal",
+        "signal_tags": (tech_list + cat_tags + [region_code])[:5],
+        "signal_highlight_label": "SUBMISSION DEADLINE",
+        "signal_highlight_value": f"{visual_deadline} ({days_badge.title()})" if visual_deadline else days_badge.title(),
+        "signal_notes": [
+            "Direct contracting authority submission link included in your 3-day trial.",
+            "Matched daily alerts across UK, US, Ireland, Canada, Australia, and EU.",
+        ],
+        "cta_kicker": "FULL BRIEF & BUYER PORTAL",
+        "cta_heading": "Open official portal link & full bid brief",
+        "cta_sub": "Start your 3-day free trial on Open IT Tenders to inspect every deliverable and mandatory gate.",
+        "cta_button": "Start 3-day free trial",
+        "cta_foot": "Share with an agency partner who builds systems like this",
+        "segments": segments,
+    }
+
     return {
         "project": "openittenders",
+        "content_type": "tenders",
+        "video_format": "editorial_broll_4scene",
         "kind": "single",
+        "delivery_urgency": item.delivery_urgency,
+        "valid_until": item.valid_until,
         "slug": item.slug,
         "title": clean_title,
         "url": item.url,
-        "voiceover_script": voiceover,
+        "voiceover_script": " ".join(s for _, s in segments),
         "caption": unified_caption,
         "captions": {
             "youtube_title": yt_title,
@@ -232,26 +377,24 @@ def build_openittenders_copy(item: CandidateItem) -> dict[str, Any]:
             "x": x_caption,
             "linkedin": linkedin_caption,
         },
+        "stage_spec": stage_spec,
     }
 
 
-def _notify_oit_d1_approved(item: CandidateItem, _bundle: dict[str, Any]) -> None:
-    """Optional hook: if OIT_INTERNAL_SECRET is configured, also sync status='approved' to Open IT Tenders D1."""
-    secret = os.environ.get("OIT_INTERNAL_SECRET", "").strip() or os.environ.get("INTERNAL_DIGEST_SECRET", "").strip()
-    if not secret:
-        return
-    req = urllib.request.Request(
-        f"{SITE_ORIGIN}/api/internal/social/status",
-        data=json.dumps({"slug": item.slug, "status": "approved"}).encode("utf-8"),
-        headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15):
-            pass
-    except Exception:
-        pass
-
+OIT_VISUALS = BrandVisuals(
+    domain_label="openittenders.com",
+    logo_html=OIT_LOGO_SVG,
+    dark_bg="#0b0f17",
+    dark_scrim="rgba(11, 15, 23, 0.60)",
+    dark_accent="#2694bc",
+    dark_signal="#f59e0b",
+    light_bg="#f6f5f1",
+    light_scrim="rgba(246, 245, 241, 0.74)",
+    light_accent="#0b4f6c",
+    light_signal="#b45309",
+    cta_bg="#f59e0b",
+    cta_ink="#0b0f17",
+)
 
 PROFILE = ProjectProfile(
     project_id="openittenders",
@@ -260,19 +403,18 @@ PROFILE = ProjectProfile(
     site_origin=SITE_ORIGIN,
     slack_channel="C0D0UMGN1EC",  # #openittenders (synced in Softr HQ -> projects)
     enabled=True,
+    active_platforms=("youtube", "instagram", "facebook", "x", "linkedin"),
+    supported_content_types=("tenders", "roundup"),
     domain_pronunciations={
         "openittenders.com": "Open I T Tenders dot com",
         "Open IT Tenders": "Open I T Tenders",
     },
     cta_hint_tokens=("three-day free trial", "open i t tenders dot com"),
+    visuals=OIT_VISUALS,
     web_flow=WebFlowConfig(
-        mode="live_page",
         hero_selector="main h1",
         invalid_h1_substrings=("open public it tenders, curated daily", "page not found"),
         cta_selector="#inlineTrialSubmit, a.btn-primary",
-        hero_hold_sec=5.0,
-        trailing_tail_sec=2.0,
-        burn_karaoke_captions=True,
         theme_storage_key="ts-theme",
         theme_html_attr="data-theme",
         accent_hex="#F59E0B",
@@ -284,7 +426,7 @@ PROFILE = ProjectProfile(
         forbidden_regex=OPSEC_FORBIDDEN_RE,
         ai_rubric_instructions=(
             "VALID APPROVED VARIATIONS (never deduct points for these):\n"
-            "- Variant A (disclosed budget) and Variant B (unpriced US/CA/AU/EU/IE notices with no dollar figure).\n"
+            "- 4-scene single tender (with or without disclosed budget) and Top-3 market roundup.\n"
             "STRICT REJECTION DEFECTS (score 1-3, decision='REJECTED' ONLY if present):\n"
             "1. Non-English tender words (German, French, Dutch, Welsh, etc.).\n"
             "2. Mid-word truncation or cut-off sentence.\n"
@@ -295,5 +437,5 @@ PROFILE = ProjectProfile(
         ),
     ),
     fetch_candidates=fetch_openittenders_candidates,
-    build_copy=build_openittenders_copy,
+    build_bundle=build_openittenders_bundle,
 )
