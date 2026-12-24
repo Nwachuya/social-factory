@@ -1,12 +1,19 @@
 {
   "version": 1,
-  "last_project": "openittenders",
+  "last_project": "praguekey",
   "posted": {
     "openittenders": {
       "uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e": {
         "url": "https://openittenders.com/tender/uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e/",
         "kind": "single",
         "posted_at": "2026-12-24T13:35:06.318552+00:00"
+      }
+    },
+    "praguekey": {
+      "flat:br-667987-667987-nabidka-pronajem-bytu-ruzova-praha": {
+        "url": "https://praguekey.com/flats/br-667987-667987-nabidka-pronajem-bytu-ruzova-praha/",
+        "kind": "flats:editorial_broll_4scene",
+        "posted_at": "2026-12-24T15:24:50.415270+00:00"
       }
     }
   }
