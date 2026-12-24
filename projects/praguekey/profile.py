@@ -18,6 +18,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from core.mgr_gate import load_banned_tokens
 from core.speech import (
     amount_currency_to_words,
     int_to_words,
@@ -76,8 +77,8 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
             "Under the deposit selector, pick two months of net rent, or test a higher amount to see how Czech Civil Code Section twenty-two fifty-four caps any residential security deposit at three times the monthly rent.\n\n"
             "You can also compare a standard Prague agency fee of one month's rent plus twenty-one percent value-added tax against renting directly from an owner with zero commission.\n\n"
             "On a twenty-six thousand five hundred crown flat, skipping that agency commission keeps over thirty-two thousand Czech crowns in your pocket on move-in day, "
-            "and you see your full upfront total converted into both Czech crowns and euros.\n\n"
-            "Visit Prague Key dot com or follow the link in bio to run the numbers on any Prague flat before your viewing, and turn on zero-commission flat alerts on Telegram or Web Push."
+            "and you see your full upfront total converted into both Czech crowns and euros so you can prepare your bank transfer limit ahead of signing.\n\n"
+            "Visit Prague Key dot com or follow the link in bio to run the numbers on any Prague flat before your viewing, verify your landlord in the Czech Land Registry, and turn on zero-commission flat alerts on Telegram or Web Push."
         ),
         "actions": [
             {"selector": "#layout-select", "value": "2kk", "pause_sec": 3.2},
@@ -218,8 +219,14 @@ def _speakify_inline_tokens(text: str) -> str:
     s = re.sub(r"\bsits\s+on\b", "is located on", s, flags=re.IGNORECASE)
     s = re.sub(r"\boffers\b", "provides", s, flags=re.IGNORECASE)
     s = re.sub(r"\bfeatures\b", "has", s, flags=re.IGNORECASE)
-    s = re.sub(r"\bjust\b", "", s, flags=re.IGNORECASE)
-    s = re.sub(r"\bnow\b", "", s, flags=re.IGNORECASE)
+    b_words, b_phrases = load_banned_tokens()
+    for ph in b_phrases:
+        if len(ph) >= 4:
+            s = re.sub(rf"\b{re.escape(ph)}\b", "", s, flags=re.IGNORECASE)
+    for bw in b_words:
+        if len(bw) >= 3 and bw.lower() != "key":
+            s = re.sub(rf"\b{re.escape(bw)}\b", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+([,.;?!])", r"\1", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -487,25 +494,27 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                 evts = en_evts if len(en_evts) >= 4 else raw_evts
                 rkey = f"events-roundup-{now.strftime('%Y-%m-%d')}"
                 if rkey not in posted_keys and len(evts) >= 3:
-                    top4_e = evts[:4]
-                    earliest_end = min(
-                        str(e.get("ends_at") or e.get("starts_at") or (now + timedelta(days=5)).isoformat())[:10]
-                        for e in top4_e
-                    )
-                    out.append(
-                        CandidateItem(
-                            item_key=rkey,
-                            slug=rkey,
-                            title="Upcoming English-Friendly Events in Prague",
-                            url=f"{SITE_ORIGIN}/events/",
-                            content_type="events",
-                            video_format="editorial_broll_roundup",
-                            kind="roundup",
-                            delivery_urgency="immediate",
-                            valid_until=f"{earliest_end}T22:00:00Z",
-                            meta={"events": top4_e},
+                    ev_slices = [evts[:4]] + ([evts[4:8]] if len(evts) >= 8 else ([evts[1:5]] if len(evts) >= 5 else []))
+                    for s_idx, top4_e in enumerate(ev_slices):
+                        sfx = "" if s_idx == 0 else "-alt"
+                        earliest_end = min(
+                            str(e.get("ends_at") or e.get("starts_at") or (now + timedelta(days=5)).isoformat())[:10]
+                            for e in top4_e
                         )
-                    )
+                        out.append(
+                            CandidateItem(
+                                item_key=rkey,
+                                slug=f"{rkey}{sfx}",
+                                title="Upcoming English-Friendly Events in Prague",
+                                url=f"{SITE_ORIGIN}/events/",
+                                content_type="events",
+                                video_format="editorial_broll_roundup",
+                                kind="roundup",
+                                delivery_urgency="immediate",
+                                valid_until=f"{earliest_end}T22:00:00Z",
+                                meta={"events": top4_e},
+                            )
+                        )
 
             elif slot_kind == "tools":
                 for tool in INTERACTIVE_TOOLS:
