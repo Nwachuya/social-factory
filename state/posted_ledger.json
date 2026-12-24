@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "last_project": "praguekey",
+  "last_project": "openittenders",
   "posted": {
     "openittenders": {
       "uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e": {
@@ -12,6 +12,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-prj-31300-wcc-heat-network-software-56971406/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2026-12-24T20:50:59.778146+00:00"
+      },
+      "uk-fts-gb-wigan-leigh-college-hr-payroll-software-185db4eb": {
+        "url": "https://openittenders.com/tender/uk-fts-gb-wigan-leigh-college-hr-payroll-software-185db4eb/",
+        "kind": "tenders:editorial_broll_4scene",
+        "posted_at": "2026-12-24T21:28:57.108762+00:00"
       }
     },
     "praguekey": {
