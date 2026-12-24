@@ -171,13 +171,25 @@ def run_project_pipeline(
         )
 
     verified_pool: list[CandidateItem] = []
+    fallback_pool: list[CandidateItem] = []
     for cand in candidates:
         needs_live_dom = cand.video_format == "interactive_tool_demo"
-        if skip_video or not needs_live_dom or verify_live_page_http(cand.url, profile.web_flow.invalid_h1_substrings):
+        if not (skip_video or not needs_live_dom or verify_live_page_http(cand.url, profile.web_flow.invalid_h1_substrings)):
+            continue
+        fallback_pool.append(cand)
+        pre_errs, _ = run_hard_qa(
+            profile.build_bundle(cand),
+            profile.mgr_rules,
+            domain_pronunciations=profile.domain_pronunciations,
+            check_media=False,
+        )
+        if not pre_errs:
             verified_pool.append(cand)
             if len(verified_pool) >= max_attempts:
                 break
 
+    if not verified_pool:
+        verified_pool = fallback_pool[:max_attempts]
     if not verified_pool:
         raise RuntimeError(f"No verified candidates available for '{profile.project_id}'.")
 

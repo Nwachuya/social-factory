@@ -75,6 +75,13 @@ def _clean_spoken_title(title: str, buyer: str = "") -> str:
 def _clean_complete_sentence(text: str, max_chars: int = 200) -> str:
     cleaned = re.sub(r"\s+", " ", (text or "").replace("&amp;", "and").replace("&", "and").replace("—", ", ").strip())
     cleaned = re.sub(r"\b[A-Z]{2,6}[-/]?\d{3,6}\b\s*[-:–]?\s*", "", cleaned).strip()
+    # Strip any sentence containing raw http(s):// or www. portal URLs (prevents portal leaks & 'HTTPS forward slash' speech)
+    raw_sents = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?])\s+", cleaned)
+        if s.strip() and not re.search(r"(?:https?://|www\.|\.[a-z]{2,3}/)", s, re.IGNORECASE)
+    ]
+    cleaned = " ".join(raw_sents)
     cleaned = re.sub(r"\bchanges\b", "updates", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bchange\b", "update", cleaned, flags=re.IGNORECASE)
     b_words, b_phrases = load_banned_tokens()
@@ -300,10 +307,10 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
 
     s1 = (
         f"{buyer} in {spoken_market} has opened a {spoken_budget} public technology contract for {clean_title}. "
-        "Software, cloud, cyber, and digital delivery consultancies can review the qualification brief before allocating bid-writing hours."
+        "Qualified IT, cloud, cyber, and digital delivery consultancies can review the extracted qualification brief before allocating bid-writing hours."
         if spoken_budget
         else f"{buyer} in {spoken_market} has opened a public technology contract for {clean_title}. "
-        "Software, cloud, cyber, and digital delivery consultancies can review the qualification brief before allocating bid-writing hours."
+        "Qualified IT, cloud, cyber, and digital delivery consultancies can review the extracted qualification brief before allocating bid-writing hours."
     )
     scope_body = " ".join(x for x in (first_deliv, summary_sent) if x).strip()
     if not scope_body:
@@ -458,13 +465,14 @@ PROFILE = ProjectProfile(
         forbidden_regex=OPSEC_FORBIDDEN_RE,
         ai_rubric_instructions=(
             "VALID APPROVED VARIATIONS (never deduct points for these):\n"
-            "- 4-scene single tender (with or without disclosed budget) and Top-3 market roundup.\n"
+            "- 4-scene single tender (with or without disclosed budget) and 4-contract market roundup.\n"
+            "- Note: Writing bare brand domain 'openittenders.com (link in bio)' on the final line of Unified Caption is REQUIRED and must NEVER be treated as a leaked URL (only full 'http://' or 'https://' links are forbidden in Unified Caption).\n"
             "STRICT REJECTION DEFECTS (score 1-3, decision='REJECTED' ONLY if present):\n"
             "1. Non-English tender words (German, French, Dutch, Welsh, etc.).\n"
             "2. Mid-word truncation or cut-off sentence.\n"
             "3. Raw procurement reference codes, underscores, or unexpanded currency tickers ('GBP') in voiceover.\n"
-            "4. Tech-stack/backend OpSec disclosure or prescriptive Go/No-Go verdict.\n"
-            "5. Missing 3-day free trial CTA or URL leaked inside unified short-video caption.\n"
+            "4. Tech-stack/backend OpSec disclosure, outbound buyer portal URL leaked, or prescriptive Go/No-Go verdict.\n"
+            "5. Missing 3-day free trial CTA, or full 'https://' link placed inside Unified Caption.\n"
             "If none of these 5 defects exist, APPROVE with score 4 or 5."
         ),
     ),
