@@ -39,6 +39,11 @@
         "url": "https://praguekey.com/tools/zivno-vs-employee/",
         "kind": "tools:interactive_tool_demo",
         "posted_at": "2026-12-24T17:41:15.043693+00:00"
+      },
+      "events-roundup-2026-12-24": {
+        "url": "https://praguekey.com/events/",
+        "kind": "events:editorial_broll_roundup",
+        "posted_at": "2026-12-24T18:04:18.070470+00:00"
       }
     }
   }
