@@ -259,7 +259,6 @@ PROFILE = ProjectProfile(
     spoken_domain="Open I T Tenders dot com",
     site_origin=SITE_ORIGIN,
     slack_channel="social-openittenders",
-    slack_channel_env="SLACK_CH_OPENITTENDERS",
     enabled=True,
     domain_pronunciations={
         "openittenders.com": "Open I T Tenders dot com",
@@ -297,5 +296,4 @@ PROFILE = ProjectProfile(
     ),
     fetch_candidates=fetch_openittenders_candidates,
     build_copy=build_openittenders_copy,
-    on_approved_hook=_notify_oit_d1_approved,
 )

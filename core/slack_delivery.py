@@ -57,21 +57,41 @@ def normalize_channel_name(raw: str) -> str:
     return clean[:80]
 
 
+def _invite_workspace_admins(token: str, channel_id: str) -> None:
+    """Auto-invite workspace owners/admins into a newly created project channel so it appears in their sidebar."""
+    try:
+        users_res = _slack_api_call("users.list", token, http_method="GET")
+        if not users_res.get("ok"):
+            return
+        admin_ids = [
+            str(u["id"])
+            for u in (users_res.get("members") or [])
+            if not u.get("is_bot")
+            and not u.get("deleted")
+            and u.get("id") != "USLACKBOT"
+            and (u.get("is_owner") or u.get("is_admin"))
+        ]
+        if admin_ids:
+            _slack_api_call(
+                "conversations.invite",
+                token,
+                json_body={"channel": channel_id, "users": ",".join(admin_ids)},
+            )
+    except Exception:
+        pass
+
+
 def resolve_project_channel_id(
     profile: ProjectProfile,
     *,
     auto_create: bool = True,
     environ: Mapping[str, str] | None = None,
 ) -> tuple[str, str]:
-    """Return `(bot_token, resolved_channel_id)` for `profile`'s dedicated Slack channel."""
+    """Return `(bot_token, resolved_channel_id)` for `profile`'s dedicated Slack channel (zero per-project env vars)."""
     env = environ if environ is not None else os.environ
     token = str(env.get("SLACK_BOT_TOKEN") or "").strip()
 
-    configured = ""
-    if profile.slack_channel_env:
-        configured = str(env.get(profile.slack_channel_env) or "").strip()
-    if not configured:
-        configured = str(profile.slack_channel or "").strip()
+    configured = str(profile.slack_channel or "").strip()
     if not configured:
         raise ValueError(f"Project '{profile.project_id}' has no dedicated slack_channel configured.")
 
@@ -99,7 +119,10 @@ def resolve_project_channel_id(
             if str(ch.get("name") or "").lower() == ch_name:
                 ch_id = str(ch["id"])
                 if not ch.get("is_member") and not ch.get("is_private"):
-                    _slack_api_call("conversations.join", token, json_body={"channel": ch_id})
+                    try:
+                        _slack_api_call("conversations.join", token, json_body={"channel": ch_id})
+                    except Exception:
+                        pass
                 return token, ch_id
         cursor = str(((res.get("response_metadata") or {}).get("next_cursor") or "")).strip()
         if not cursor:
@@ -110,11 +133,13 @@ def resolve_project_channel_id(
             f"Dedicated Slack channel '#{ch_name}' for project '{profile.project_id}' was not found."
         )
 
-    # 2. Auto-create the project's dedicated channel so enrolling a new project needs zero manual wiring
+    # 2. Auto-create the project's dedicated channel and invite workspace owner/admins automatically
     created = _slack_api_call("conversations.create", token, json_body={"name": ch_name, "is_private": False})
     if not created.get("ok"):
         raise RuntimeError(f"Slack conversations.create('#{ch_name}') failed: {created.get('error')}")
     ch_id = str((created.get("channel") or {}).get("id") or "")
+    if ch_id:
+        _invite_workspace_admins(token, ch_id)
     return token, ch_id
 
 

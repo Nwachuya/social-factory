@@ -248,7 +248,6 @@ def main(argv: list[str] | None = None) -> int:
                 "brand_name": p.brand_name,
                 "enabled": p.enabled,
                 "slack_channel": p.slack_channel,
-                "slack_channel_env": p.slack_channel_env,
                 "site_origin": p.site_origin,
                 "spoken_domain": p.spoken_domain,
                 "web_mode": p.web_flow.mode,

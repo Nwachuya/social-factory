@@ -71,7 +71,6 @@ class ProjectProfile:
     spoken_domain: str
     site_origin: str
     slack_channel: str  # Dedicated channel name (e.g. "social-openittenders") or Slack ID ("C0...")
-    slack_channel_env: str = ""  # Optional env override (e.g. "SLACK_CH_OPENITTENDERS")
     enabled: bool = True
     domain_pronunciations: dict[str, str] = field(default_factory=dict)
     cta_hint_tokens: tuple[str, ...] = ()
