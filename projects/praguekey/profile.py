@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import re
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -24,7 +23,6 @@ from core.speech import (
     amount_currency_to_words,
     int_to_words,
     iso_date_to_words,
-    normalize_for_speech,
     truncate_word_boundary,
 )
 from projects.base import (

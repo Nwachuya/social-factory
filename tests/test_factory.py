@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 import tempfile
 import unittest
@@ -34,7 +33,7 @@ from core.speech import (  # noqa: E402
     iso_date_to_words,
     normalize_for_speech,
 )
-from projects.base import CandidateItem, MgrRules, ProjectProfile  # noqa: E402
+from projects.base import CandidateItem, ProjectProfile  # noqa: E402
 from projects.openittenders.profile import (  # noqa: E402
     PROFILE as OIT_PROFILE,
     build_openittenders_bundle,

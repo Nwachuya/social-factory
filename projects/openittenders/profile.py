@@ -7,9 +7,7 @@ Produces animated 9:16 Pexels B-roll reels (never plain scroll recordings):
 
 from __future__ import annotations
 
-import json
 import re
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
