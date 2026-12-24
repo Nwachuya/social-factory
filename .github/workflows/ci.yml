@@ -1,0 +1,23 @@
+name: Social Factory CI (Pyflakes + Unit & Dry-Run Gate)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "state/posted_ledger.json"
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run static undefined-name check & unit test suite
+        run: |
+          python3 -m pip install --quiet pyflakes
+          python3 -m pyflakes factory.py core projects tests
+          python3 -m unittest discover -s tests -v

@@ -353,6 +353,103 @@ class TestSocialFactoryCore(unittest.TestCase):
             self.assertEqual(data, {"ok": True, "tenders": []})
             mock_curl.assert_called_once()
 
+    def test_cartesian_llm_slots_and_conflict_free_ledger_merge(self) -> None:
+        from core.ledger import merge_ledger_data
+
+        slots = build_provider_slots(
+            {
+                "GEMINI_API_KEY": "k1,k2,k3,k4",
+                "GEMINI_MODEL": "m1,m2,m3,m4,m5",
+                "GROQ_API_KEY": "gk1",
+                "GROQ_MODEL": "gm1,gm2",
+            }
+        )
+        self.assertEqual(len(slots), 4 * 5 + 1 * 2)
+        merged = merge_ledger_data(
+            {"version": 1, "last_project": "openittenders", "posted": {"openittenders": {"a": {"url": "u1"}}}},
+            {"version": 1, "last_project": "praguekey", "posted": {"praguekey": {"b": {"url": "u2"}}}},
+        )
+        self.assertEqual(merged["last_project"], "praguekey")
+        self.assertIn("a", merged["posted"]["openittenders"])
+        self.assertIn("b", merged["posted"]["praguekey"])
+
+    def test_end_to_end_factory_pipeline_and_bytecode_compile_all_files(self) -> None:
+        import ast
+        import builtins
+        import py_compile
+        import tempfile
+        from unittest.mock import patch
+        import factory
+        from projects.base import CandidateItem
+
+        builtin_names = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__package__", "__annotations__"}
+        for py_file in ROOT.rglob("*.py"):
+            if ".venv" in py_file.parts:
+                continue
+            py_compile.compile(str(py_file), doraise=True)
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            defined: set[str] = set(builtin_names)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                    if not isinstance(node, ast.Lambda):
+                        defined.add(node.name)
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                        for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                            defined.add(arg.arg)
+                        if node.args.vararg:
+                            defined.add(node.args.vararg.arg)
+                        if node.args.kwarg:
+                            defined.add(node.args.kwarg.arg)
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    for alias in node.names:
+                        defined.add((alias.asname or alias.name).split(".")[0])
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                    defined.add(node.id)
+                elif isinstance(node, ast.ExceptHandler) and node.name:
+                    defined.add(node.name)
+                elif isinstance(node, ast.comprehension):
+                    for t in ast.walk(node.target):
+                        if isinstance(t, ast.Name):
+                            defined.add(t.id)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    self.assertIn(node.id, defined, f"Undefined symbol '{node.id}' in {py_file}:{node.lineno}")
+
+        sample_flat = CandidateItem(
+            item_key="flat:test-flat-1",
+            slug="flat-test-flat-1",
+            title="Furnished 2+kk Flat in Prague 2",
+            url="https://praguekey.com/flats/test-flat-1/",
+            content_type="flats",
+            video_format="editorial_broll_4scene",
+            kind="single",
+            delivery_urgency="scheduled_queue",
+            valid_until="2027-01-10T23:59:00Z",
+            meta={
+                "slug": "test-flat-1",
+                "rent_czk": 24000,
+                "utilities_czk": 3500,
+                "deposit_czk": 48000,
+                "prague_num": 2,
+                "district_name": "Vinohrady",
+                "layout": "2+kk",
+                "sqm": 52,
+                "furnished": 1,
+                "summary_en": "Bright renovated apartment near Náměstí Míru with hardwood floors and modern kitchen.",
+            },
+        )
+        with tempfile.TemporaryDirectory() as td, patch.object(PK_PROFILE, "fetch_candidates", return_value=[sample_flat]):
+            res = factory.run_project_pipeline(
+                PK_PROFILE,
+                content_type="flats",
+                out_root=Path(td) / "out",
+                ledger_path=Path(td) / "ledger.json",
+                dry_run=True,
+                skip_video=True,
+            )
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(res["project"], "praguekey")
+
 
 if __name__ == "__main__":
     unittest.main()

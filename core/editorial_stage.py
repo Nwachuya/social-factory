@@ -30,7 +30,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from core.speech import DEFAULT_VOICE, DEFAULT_VOICE_PITCH, DEFAULT_VOICE_RATE, normalize_for_speech
+from core.speech import DEFAULT_VOICE, DEFAULT_VOICE_PITCH, DEFAULT_VOICE_RATE, FALLBACK_VOICE, normalize_for_speech
 from projects.base import BrandVisuals
 
 VIDEO_WIDTH = 1080
@@ -168,30 +168,45 @@ async def _synth_single_take_with_scene_timings(
     # Join scenes with explicit paragraph breaks (`\n\n`) so neural TTS takes a natural human breath between scenes
     full_spoken = "\n\n".join(sp for _, sp, _ in spoken_segments)
     raw_mp3 = tmp_dir / "single_take_raw.mp3"
-    comm = edge_tts.Communicate(
-        full_spoken,
-        voice,
-        rate=DEFAULT_VOICE_RATE,
-        pitch=DEFAULT_VOICE_PITCH,
-        boundary="WordBoundary",
-    )
     all_words: list[dict[str, Any]] = []
     pre_roll = 0.06  # 60ms pre-roll prevents opening-syllable clipping
 
-    with raw_mp3.open("wb") as out_f:
-        async for chunk in comm.stream():
-            if chunk.get("type") == "audio":
-                out_f.write(chunk["data"])
-            elif chunk.get("type") == "WordBoundary":
-                w_txt = str(chunk.get("text") or "").strip()
-                if w_txt:
-                    all_words.append(
-                        {
-                            "t": round(pre_roll + float(chunk.get("offset", 0)) / 10_000_000.0, 3),
-                            "d": round(float(chunk.get("duration", 0)) / 10_000_000.0, 3),
-                            "w": w_txt,
-                        }
-                    )
+    last_tts_err: Exception | None = None
+    for attempt in range(1, 4):
+        use_voice = FALLBACK_VOICE if (attempt == 3 and voice == DEFAULT_VOICE) else voice
+        all_words = []
+        try:
+            comm = edge_tts.Communicate(
+                full_spoken,
+                use_voice,
+                rate=DEFAULT_VOICE_RATE,
+                pitch=DEFAULT_VOICE_PITCH,
+                boundary="WordBoundary",
+            )
+            with raw_mp3.open("wb") as out_f:
+                async for chunk in comm.stream():
+                    if chunk.get("type") == "audio":
+                        out_f.write(chunk["data"])
+                    elif chunk.get("type") == "WordBoundary":
+                        w_txt = str(chunk.get("text") or "").strip()
+                        if w_txt:
+                            all_words.append(
+                                {
+                                    "t": round(pre_roll + float(chunk.get("offset", 0)) / 10_000_000.0, 3),
+                                    "d": round(float(chunk.get("duration", 0)) / 10_000_000.0, 3),
+                                    "w": w_txt,
+                                }
+                            )
+            if raw_mp3.exists() and raw_mp3.stat().st_size > 1000:
+                last_tts_err = None
+                break
+            raise RuntimeError("edge-tts emitted empty MP3")
+        except Exception as exc:
+            last_tts_err = exc
+            if attempt < 3:
+                await asyncio.sleep(1.5 * attempt)
+    if last_tts_err is not None:
+        raise RuntimeError(f"edge-tts synthesis failed after 3 attempts: {last_tts_err}")
 
     probe = subprocess.run(
         ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(raw_mp3)],

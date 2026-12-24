@@ -77,6 +77,27 @@ def record_posted_item(
     save_ledger(ledger, path)
 
 
+def advance_last_project(project_id: str, *, path: Path = DEFAULT_LEDGER_PATH) -> None:
+    """Advance `last_project` even on skipped/QA-blocked ticks so round-robin never gets stuck on one project."""
+    ledger = load_ledger(path)
+    ledger["last_project"] = project_id
+    save_ledger(ledger, path)
+
+
+def merge_ledger_data(remote_data: dict[str, Any], local_data: dict[str, Any]) -> dict[str, Any]:
+    """Deterministically union-merge two posted_ledger.json dicts so concurrent CI runs never conflict."""
+    merged_posted: dict[str, dict[str, Any]] = {}
+    for src in (remote_data, local_data):
+        for proj_id, items in ((src or {}).get("posted") or {}).items():
+            if not isinstance(items, dict):
+                continue
+            dest = merged_posted.setdefault(proj_id, {})
+            for item_k, meta in items.items():
+                dest[item_k] = meta
+    last_proj = str((local_data or {}).get("last_project") or (remote_data or {}).get("last_project") or "")
+    return {"version": 1, "last_project": last_proj, "posted": merged_posted}
+
+
 def pick_next_project_id(enabled_project_ids: list[str], *, path: Path = DEFAULT_LEDGER_PATH) -> str:
     """Round-robin pick the next enabled project after `last_project`."""
     if not enabled_project_ids:

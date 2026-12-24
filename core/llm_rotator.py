@@ -1,8 +1,9 @@
 """Env-driven multi-key / multi-model LLM rotator (Gemini -> Groq).
 
 Zero hardcoded model names: reads comma-separated slots strictly from
-GEMINI_API_KEY / GEMINI_MODEL and GROQ_API_KEY / GROQ_MODEL, automatically
-failing over to the next slot on HTTP 400/401/403/404/429 or network errors.
+GEMINI_API_KEY / GEMINI_MODEL and GROQ_API_KEY / GROQ_MODEL, iterating the
+full (model x key) matrix while skipping downed models (503/404/timeout) and
+revoked keys (401/403) immediately, and rotating keys on per-key 429s.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any, Mapping
 
 
 def build_provider_slots(environ: Mapping[str, str] | None = None) -> list[tuple[str, str, str]]:
-    """Build ordered (provider, api_key, model_id) slots strictly from env vars (singular or plural CSV)."""
+    """Build ordered `(provider, api_key, model_id)` slots across the full `models x keys` matrix."""
     env = environ if environ is not None else os.environ
     slots: list[tuple[str, str, str]] = []
 
@@ -32,13 +33,12 @@ def build_provider_slots(environ: Mapping[str, str] | None = None) -> list[tuple
         models = list(dict.fromkeys(m.strip() for m in raw_models.split(",") if m.strip()))
         if not keys or not models:
             continue
-        total = max(len(keys), len(models))
-        for idx in range(total):
-            k = keys[idx % len(keys)]
-            m = models[idx % len(models)]
-            pair = (provider, k, m)
-            if pair not in slots:
-                slots.append(pair)
+        for m_idx, m in enumerate(models):
+            for k_offset in range(len(keys)):
+                k = keys[(m_idx + k_offset) % len(keys)]
+                pair = (provider, k, m)
+                if pair not in slots:
+                    slots.append(pair)
     return slots
 
 
@@ -71,17 +71,17 @@ def call_llm_json(
     prompt: str,
     *,
     temperature: float = 0.25,
-    timeout_sec: int = 25,
+    timeout_sec: int = 15,
     environ: Mapping[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Call configured LLM slots in order and return a parsed JSON dict (or None)."""
     slots = build_provider_slots(environ)
-    broken_slots: set[tuple[str, str, str]] = set()
+    dead_models: set[tuple[str, str]] = set()
+    dead_keys: set[tuple[str, str]] = set()
 
-    for slot in slots:
-        if slot in broken_slots:
+    for provider, api_key, model in slots:
+        if (provider, model) in dead_models or (provider, api_key) in dead_keys:
             continue
-        provider, api_key, model = slot
         try:
             if provider == "gemini":
                 url = (
@@ -130,10 +130,14 @@ def call_llm_json(
             if parsed is not None:
                 return parsed
         except urllib.error.HTTPError as exc:
-            if exc.code in (400, 401, 403, 404, 429):
-                broken_slots.add(slot)
+            if exc.code in (401, 403):
+                dead_keys.add((provider, api_key))
+            elif exc.code in (400, 404, 500, 502, 503, 504):
+                dead_models.add((provider, model))
             print(f"[llm-rotator] {provider}({model}) HTTP {exc.code}", file=sys.stderr)
         except Exception as exc:
+            # Socket timeout / connection reset on an overloaded model -> skip remaining keys for this model
+            dead_models.add((provider, model))
             print(f"[llm-rotator] {provider}({model}) error: {exc}", file=sys.stderr)
 
     return None

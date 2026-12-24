@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -48,8 +49,16 @@ def _slack_api_call(
         data = urllib.parse.urlencode(form_body).encode("utf-8")
         headers["Content-Type"] = "application/x-www-form-urlencoded"
     req = urllib.request.Request(url, data=data, headers=headers, method=http_method)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    last_exc: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(1.5 * attempt)
+    raise RuntimeError(f"Slack API {method_name} failed after 3 attempts: {last_exc}")
 
 
 def normalize_channel_name(raw: str) -> str:
@@ -234,39 +243,50 @@ def upload_approved_reel(
     filename = f"{profile.project_id}_{slug}.mp4"
     title = f"[{profile.brand_name}] {bundle.get('title') or slug}"[:140]
 
-    try:
-        info = _slack_api_call(
-            "files.getUploadURLExternal",
-            token,
-            form_body={"filename": filename, "length": len(raw_bytes)},
-        )
-        if not info.get("ok"):
-            print(f"[slack] getUploadURLExternal failed: {info.get('error')}", file=sys.stderr)
-            return False, channel_id
-
-        req2 = urllib.request.Request(
-            info["upload_url"],
-            data=raw_bytes,
-            headers={"Content-Type": "application/octet-stream"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req2, timeout=90) as resp2:
-            if resp2.status >= 400:
+    for attempt in range(1, 4):
+        try:
+            info = _slack_api_call(
+                "files.getUploadURLExternal",
+                token,
+                form_body={"filename": filename, "length": len(raw_bytes)},
+            )
+            if not info.get("ok"):
+                print(f"[slack] getUploadURLExternal failed (attempt {attempt}): {info.get('error')}", file=sys.stderr)
+                if attempt < 3:
+                    time.sleep(2.0 * attempt)
+                    continue
                 return False, channel_id
 
-        res3 = _slack_api_call(
-            "files.completeUploadExternal",
-            token,
-            json_body={
-                "files": [{"id": info["file_id"], "title": title}],
-                "channel_id": channel_id,
-                "initial_comment": publish_json,
-            },
-        )
-        return bool(res3.get("ok")), channel_id
-    except Exception as exc:
-        print(f"[slack] upload error for {profile.project_id}: {exc}", file=sys.stderr)
-        return False, channel_id
+            req2 = urllib.request.Request(
+                info["upload_url"],
+                data=raw_bytes,
+                headers={"Content-Type": "application/octet-stream"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req2, timeout=180) as resp2:
+                if resp2.status >= 400:
+                    if attempt < 3:
+                        time.sleep(2.0 * attempt)
+                        continue
+                    return False, channel_id
+
+            res3 = _slack_api_call(
+                "files.completeUploadExternal",
+                token,
+                json_body={
+                    "files": [{"id": info["file_id"], "title": title}],
+                    "channel_id": channel_id,
+                    "initial_comment": publish_json,
+                },
+            )
+            if res3.get("ok"):
+                return True, channel_id
+            print(f"[slack] completeUploadExternal not ok (attempt {attempt}): {res3.get('error')}", file=sys.stderr)
+        except Exception as exc:
+            print(f"[slack] upload error for {profile.project_id} (attempt {attempt}/3): {exc}", file=sys.stderr)
+        if attempt < 3:
+            time.sleep(2.5 * attempt)
+    return False, channel_id
 
 
 def post_double_failure_alert(

@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 DEFAULT_VOICE = "en-US-AvaMultilingualNeural"
+FALLBACK_VOICE = "en-US-AndrewMultilingualNeural"
 DEFAULT_VOICE_RATE = "-12%"
 DEFAULT_VOICE_PITCH = "-2Hz"
 
@@ -162,31 +163,42 @@ async def _synth_edge_tts(
 ) -> tuple[list[dict[str, float | str]], list[dict[str, float | str]]]:
     import edge_tts
 
-    communicate = edge_tts.Communicate(spoken_text, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
-    word_events: list[dict[str, float | str]] = []
-    sent_events: list[dict[str, float | str]] = []
-    with mp3_path.open("wb") as out_f:
-        async for chunk in communicate.stream():
-            ctype = chunk.get("type")
-            if ctype == "audio":
-                out_f.write(chunk["data"])
-            elif ctype == "WordBoundary":
-                word_events.append(
-                    {
-                        "offset_sec": float(chunk.get("offset", 0)) / 10_000_000.0,
-                        "duration_sec": float(chunk.get("duration", 0)) / 10_000_000.0,
-                        "text": str(chunk.get("text") or ""),
-                    }
-                )
-            elif ctype == "SentenceBoundary":
-                sent_events.append(
-                    {
-                        "offset_sec": float(chunk.get("offset", 0)) / 10_000_000.0,
-                        "duration_sec": float(chunk.get("duration", 0)) / 10_000_000.0,
-                        "text": str(chunk.get("text") or ""),
-                    }
-                )
-    return word_events, sent_events
+    last_err: Exception | None = None
+    for attempt in range(1, 4):
+        use_voice = FALLBACK_VOICE if (attempt == 3 and voice == DEFAULT_VOICE) else voice
+        try:
+            communicate = edge_tts.Communicate(spoken_text, use_voice, rate=rate, pitch=pitch, boundary="WordBoundary")
+            word_events: list[dict[str, float | str]] = []
+            sent_events: list[dict[str, float | str]] = []
+            with mp3_path.open("wb") as out_f:
+                async for chunk in communicate.stream():
+                    ctype = chunk.get("type")
+                    if ctype == "audio":
+                        out_f.write(chunk["data"])
+                    elif ctype == "WordBoundary":
+                        word_events.append(
+                            {
+                                "offset_sec": float(chunk.get("offset", 0)) / 10_000_000.0,
+                                "duration_sec": float(chunk.get("duration", 0)) / 10_000_000.0,
+                                "text": str(chunk.get("text") or ""),
+                            }
+                        )
+                    elif ctype == "SentenceBoundary":
+                        sent_events.append(
+                            {
+                                "offset_sec": float(chunk.get("offset", 0)) / 10_000_000.0,
+                                "duration_sec": float(chunk.get("duration", 0)) / 10_000_000.0,
+                                "text": str(chunk.get("text") or ""),
+                            }
+                        )
+            if mp3_path.exists() and mp3_path.stat().st_size > 1000:
+                return word_events, sent_events
+            raise RuntimeError("edge-tts emitted empty audio stream")
+        except Exception as exc:
+            last_err = exc
+            if attempt < 3:
+                await asyncio.sleep(1.5 * attempt)
+    raise RuntimeError(f"edge-tts failed after 3 attempts: {last_err}")
 
 
 def synthesize_voiceover(

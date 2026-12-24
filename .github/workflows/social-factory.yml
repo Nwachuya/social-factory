@@ -28,6 +28,7 @@ concurrency:
 jobs:
   produce-and-deliver:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,11 +38,24 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Cache pip & faster-whisper HuggingFace model
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: sf-py312-whisper-v1
+
       - name: Install ffmpeg, Playwright, edge-tts & faster-whisper
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          python3 -m pip install --upgrade pip playwright edge-tts faster-whisper
+          python3 -m pip install --upgrade pip playwright edge-tts faster-whisper pyflakes
           python3 -m playwright install --with-deps chromium
+
+      - name: Pre-flight Code & Pipeline Unit Test Gate
+        run: |
+          python3 -m pyflakes factory.py core projects tests
+          python3 -m unittest discover -s tests
 
       - name: Produce Multi-Format 9:16 Reel, Run Silent @mgr QA (1 Retry) & Deliver to Project Slack Channel
         env:
@@ -64,12 +78,30 @@ jobs:
             python3 factory.py run-next
           fi
 
-      - name: Commit updated central posted_ledger.json [skip ci]
+      - name: Conflict-Proof Union-Merge & Push central posted_ledger.json [skip ci]
         run: |
+          if git diff --quiet state/posted_ledger.json; then
+            echo "Ledger unchanged; skipping push."
+            exit 0
+          fi
+          cp state/posted_ledger.json /tmp/sf_local_ledger.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet state/posted_ledger.json; then
+          for attempt in 1 2 3 4; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 -c 'import json; from pathlib import Path; from core.ledger import merge_ledger_data, save_ledger; rp=Path("state/posted_ledger.json"); lp=Path("/tmp/sf_local_ledger.json"); save_ledger(merge_ledger_data(json.loads(rp.read_text(encoding="utf-8")) if rp.exists() else {}, json.loads(lp.read_text(encoding="utf-8"))), rp)'
+            if git diff --quiet state/posted_ledger.json; then
+              echo "Ledger already synced on origin/main."
+              exit 0
+            fi
             git add state/posted_ledger.json
             git commit -m "chore(ledger): record published social reel [skip ci]"
-            git push origin HEAD:main
-          fi
+            if git push origin HEAD:main; then
+              echo "Pushed updated posted_ledger.json on attempt $attempt."
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          echo "Failed to push posted_ledger.json after 4 attempts" >&2
+          exit 1

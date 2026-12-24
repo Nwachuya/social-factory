@@ -31,6 +31,7 @@ if str(HERE) not in sys.path:
 from core.editorial_stage import render_editorial_4scene, render_editorial_roundup  # noqa: E402
 from core.ledger import (  # noqa: E402
     DEFAULT_LEDGER_PATH,
+    advance_last_project,
     get_posted_keys,
     pick_next_project_id,
     record_posted_item,
@@ -225,7 +226,17 @@ def run_project_pipeline(
                     mp4_path=mp4_path,
                     mgr_score=score_val,
                 )
-            if not dry_run:
+                if not uploaded:
+                    last_verdict = {
+                        "decision": "REJECTED",
+                        "score": score_val,
+                        "notes": f"Slack upload failed after 3 attempts for {item.slug}",
+                        "hard_failures": ["Slack upload failed after 3 attempts"],
+                        "provider": "slack-delivery",
+                    }
+                    print(f"[factory] {profile.project_id} upload failed ({item.slug}), retrying if attempts remain", file=sys.stderr)
+                    continue
+            if not dry_run and (uploaded or skip_video):
                 record_posted_item(
                     project_id=profile.project_id,
                     item_key=item.item_key,
@@ -261,6 +272,7 @@ def run_project_pipeline(
 
     reason = str(last_verdict.get("notes") or "Failed QA checks")
     if not dry_run:
+        advance_last_project(profile.project_id, path=ledger_path)
         post_double_failure_alert(
             profile=profile,
             reason=reason,
