@@ -204,6 +204,60 @@ def _clean_en_sentence(text: str, max_chars: int = 185) -> str:
     return " ".join(chosen)
 
 
+_EN_EVENT_KEYWORDS_RE = re.compile(
+    r"\b(market|mass|carols|concert|tour|night|festival|exhibition|show|comedy|english|expat|theatre|theater|museum|jazz|live|party|workshop|display|square|church|cathedral|castle|walk|food|wine|beer|film|cinema|christmas|nativity|midnight|liturgy|opera|ballet|orchestra|meetup|quiz)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_english_event_title(title: str) -> bool:
+    t = (title or "").strip()
+    if not t or "„" in t or "“" in t or re.search(r"\b\d+\.\s*stolet", t, re.IGNORECASE):
+        return False
+    if t.isascii():
+        return True
+    return bool(_EN_EVENT_KEYWORDS_RE.search(t))
+
+
+def _spoken_work_mode(work_mode: str) -> str:
+    wm = (work_mode or "").strip()
+    low = wm.lower()
+    if low == "remote cz":
+        return "remote across Czechia"
+    if low == "hybrid cz":
+        return "hybrid in Prague"
+    if low in ("on-site", "onsite", "prague"):
+        return "on-site in Prague"
+    return f"{wm} mode" if wm else "Prague"
+
+
+def _clean_spoken_dish(raw_dish: str) -> str:
+    """Strip menu prefixes, raw weights/quantities ('1x', '150g'), and long parenthetical ingredient dumps."""
+    s = _strip_source_prefix(raw_dish or "")
+    s = re.sub(r"^(?:menu\s+with\s+dessert|daily\s+menu|lunch\s+menu|menu)\s*:\s*", "", s, flags=re.IGNORECASE)
+    # Remove parentheticals like '(ground beef patty in a homemade onion bun...)'
+    s = re.sub(r"\s*\([^)]*\)", "", s)
+    # If multi-course ('1x meat broth..., 150g ginger beef cubes..., 1x dessert...'), pick the main weighted course or non-soup course
+    courses = [c.strip(" ,;:-") for c in re.split(r"(?:,\s*)?(?:\b\d+\s*x\b|\b\d+\s*(?:g|kg|ml)\b)", s, flags=re.IGNORECASE) if c.strip(" ,;:-")]
+    if len(courses) >= 2:
+        non_soup = [
+            c for c in courses
+            if not any(k in c.lower() for k in ("broth", "soup", "polévka", "dessert of the day", "dezert"))
+        ]
+        if non_soup:
+            s = non_soup[0]
+    s = re.sub(r"\b\d+\s*x\b", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b\d+\s*(?:g|kg|ml|l|ks|pcs)\b", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bfrom the grill\b", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+,", ",", s)
+    s = re.sub(r",\s*,+", ", ", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,;:-")
+    parts = [p.strip() for p in s.split(",") if len(p.strip()) >= 3]
+    if len(parts) == 2 and len(parts[1]) <= 18 and not parts[1].lower().startswith(("with ", "and ")):
+        s = f"{parts[0]} and {parts[1]}"
+    return truncate_word_boundary(s, 105) or "daily Czech lunch special"
+
+
 def _choose_auto_content_type(now: datetime, posted_keys: set[str]) -> list[str]:
     """Return ordered content-type priority for this run slot."""
     today_key = f"lunch-roundup-{now.strftime('%Y-%m-%d')}"
@@ -302,7 +356,10 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                 else:
                     rkey = f"flats-roundup-{now.strftime('%Y-%m-%d')}-{now.hour // 6}"
                     if rkey not in posted_keys and len(unposted) >= 3:
-                        top3 = sorted(unposted, key=lambda x: int(x.get("rent_czk") or 999999))[:3]
+                        top3 = sorted(
+                            unposted,
+                            key=lambda x: int(x.get("rent_czk") or 999999) + int(x.get("utilities_czk") or 0) + int(x.get("energy_separate_czk") or 0),
+                        )[:3]
                         out.append(
                             CandidateItem(
                                 item_key=rkey,
@@ -343,7 +400,20 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                         )
                 else:
                     rkey = f"jobs-roundup-{now.strftime('%Y-%m-%d')}"
-                    if rkey not in posted_keys and len(unposted_j) >= 3:
+                    distinct_jobs: list[dict[str, Any]] = []
+                    seen_companies: set[str] = set()
+                    for jb in unposted_j:
+                        co_key = str(jb.get("company_name") or "").strip().lower()
+                        if co_key and co_key in seen_companies:
+                            continue
+                        if co_key:
+                            seen_companies.add(co_key)
+                        distinct_jobs.append(jb)
+                        if len(distinct_jobs) == 3:
+                            break
+                    if len(distinct_jobs) < 3:
+                        distinct_jobs = unposted_j[:3]
+                    if rkey not in posted_keys and len(distinct_jobs) >= 3:
                         out.append(
                             CandidateItem(
                                 item_key=rkey,
@@ -355,17 +425,19 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                                 kind="roundup",
                                 delivery_urgency="scheduled_queue",
                                 valid_until=(now + timedelta(days=14)).strftime("%Y-%m-%dT23:59:00Z"),
-                                meta={"jobs": unposted_j[:3]},
+                                meta={"jobs": distinct_jobs},
                             )
                         )
 
             elif slot_kind == "events":
                 edata = _http_json("/api/events-upcoming")
                 now_iso = now.strftime("%Y-%m-%d")
-                evts = [
+                raw_evts = [
                     e for e in (edata.get("items") or edata.get("events") or [])
                     if e.get("slug") and str(e.get("ends_at") or e.get("starts_at") or "9999")[:10] >= now_iso
                 ]
+                en_evts = [e for e in raw_evts if _is_english_event_title(str(e.get("title") or ""))]
+                evts = en_evts if len(en_evts) >= 3 else raw_evts
                 rkey = f"events-roundup-{now.strftime('%Y-%m-%d')}"
                 if rkey not in posted_keys and len(evts) >= 3:
                     top3_e = evts[:3]
@@ -456,9 +528,11 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         title_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} Flat in Prague {p_num}"))
 
         # NOTE: _spoken_layout("2+kk") already ends in "flat"/"studio" — never append "flat" a second time!
+        price_basis_spoken = "per month all-in" if util > 0 else "per month base rent"
+        price_basis_label = "All-In" if util > 0 else "Base Rent"
         s1 = (
             f"A zero-commission {_spoken_layout(layout)} opened in {loc_spoken} "
-            f"at {_czk_words(all_in)} per month all-in."
+            f"at {_czk_words(all_in)} {price_basis_spoken}."
         )
         if util > 0:
             s2 = (
@@ -467,7 +541,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             )
         else:
             s2 = (
-                f"Monthly rent is {_czk_words(rent)} with utilities billed separately, "
+                f"Monthly base rent is {_czk_words(rent)} with metered utilities billed separately, "
                 f"and the refundable security deposit is {_czk_words(dep)}."
             )
         furn_txt = "furnished" if fl.get("furnished") in (1, True, "furnished", "yes") else "unfurnished"
@@ -480,18 +554,19 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         )
 
         segments = [("hook", s1), ("breakdown", s2), ("signals", s3), ("cta", s4)]
+        util_disp = f"Utilities {_czk_disp(util)}" if util > 0 else "Utilities metered separately"
         unified, caps = _build_pk_captions(
-            headline=f"{_czk_disp(all_in)}/mo All-In · 0 CZK Fee {layout} in Prague {p_num}",
-            line2=f"{d_name}{f' · {sqm} sqm' if sqm else ''} · Rent {_czk_disp(rent)} + Utilities {_czk_disp(util)}",
+            headline=f"{_czk_disp(all_in)}/mo {price_basis_label} · 0 CZK Fee {layout} in Prague {p_num}",
+            line2=f"{d_name}{f' · {sqm} sqm' if sqm else ''} · Rent {_czk_disp(rent)} · {util_disp}",
             line3_short="Full English breakdown & Czech owner reply at praguekey.com (link in bio)",
             url=item.url,
             telegram_body=(
-                f"Direct-owner {layout} in Prague {p_num} ({d_name}): {_czk_disp(all_in)}/mo all-in with 0 CZK agency fee.\n"
-                f"Rent {_czk_disp(rent)} · Utilities {_czk_disp(util)} · Deposit {_czk_disp(dep)}."
+                f"Direct-owner {layout} in Prague {p_num} ({d_name}): {_czk_disp(all_in)}/mo ({price_basis_label.lower()}) with 0 CZK agency fee.\n"
+                f"Rent {_czk_disp(rent)} · {util_disp} · Deposit {_czk_disp(dep)}."
             ),
             linkedin_body=(
-                f"New zero-agency-fee {layout} flat in Prague {p_num} ({d_name}): {_czk_disp(all_in)}/mo all-in "
-                f"(rent {_czk_disp(rent)} + utilities {_czk_disp(util)}, deposit {_czk_disp(dep)}). "
+                f"New zero-agency-fee {layout} flat in Prague {p_num} ({d_name}): {_czk_disp(all_in)}/mo ({price_basis_label.lower()}, "
+                f"rent {_czk_disp(rent)}, {util_disp.lower()}, deposit {_czk_disp(dep)}). "
                 "Includes full English lease checks and a polite Czech viewing message."
             ),
         )
@@ -568,7 +643,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         sal_spoken = f"paying up to {_czk_words(s_max or s_min)} per month" if has_sal else "for English speakers with no Czech required"
 
         s1 = f"{company} in Prague {int_to_words(p_num)} is hiring a {role}, {sal_spoken}."
-        s2 = f"The position runs on a {contract} setup in {work_mode} mode, and everyday workplace communication runs in English."
+        s2 = f"The position runs on a {contract} setup {_spoken_work_mode(work_mode)}, and everyday workplace communication runs in English."
         visa_raw = str(jb.get("visa_sponsorship") or "").lower()
         visa_line = "Visa and EU Blue Card support is noted on the listing." if "blue" in visa_raw or "visa" in visa_raw or "employee" in visa_raw else "Check the listing for full contract and application steps."
         s3 = f"{_clean_en_sentence(str(jb.get('summary_en') or ''), 145)} {visa_line}".strip()
@@ -637,7 +712,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             line2="Free English Prague calculator with live Czech statutory limits",
             line3_short="Run your own numbers free at praguekey.com (link in bio)",
             url=item.url,
-            telegram_body=f"Free Prague expat tool: {item.title} — {item.summary}",
+            telegram_body=f"Free Prague expat tool: {item.title}: {item.summary}",
             linkedin_body=f"{item.title}: {item.summary}",
         )
         return {
@@ -664,10 +739,10 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
     if ctype == "lunch":
         places = item.meta["places"]
         menu_date = item.meta["menu_date"]
-        segments.append(("cover", "Here are three Prague daily lunch menus translated into plain English for today."))
+        segments.append(("cover", "Here are three Prague daily lunch menus translated into plain English."))
         for idx, pl in enumerate(places[:3], 1):
             main_dish = pl["_parsed_mains"][0]
-            dish_en = _strip_source_prefix(str(main_dish.get("name_en") or "Daily Czech lunch special").strip())
+            dish_en = _clean_spoken_dish(str(main_dish.get("name_en") or "Daily Czech lunch special"))
             price = int(main_dish.get("price_czk") or 189)
             v_name = _strip_source_prefix(str(pl.get("venue_name") or pl.get("place_name") or f"Prague {pl.get('district_id', 1)} Kitchen").strip())
             d_id = int(pl.get("district_id") or 1)
@@ -690,8 +765,8 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                     "summary": f"Soup: {truncate_word_boundary(soup_en, 95)}" if soup_en else "Translated daily at 10:30 AM with EU allergen tags.",
                 }
             )
-        segments.append(("cta", "Visit Prague Key dot com before lunch to see today's full English menu board across all twenty-two districts."))
-        headline = "Today's Top 3 English Lunch Specials in Prague"
+        segments.append(("cta", "Visit Prague Key dot com before lunch to see the full English menu board across all twenty-two districts."))
+        headline = "Top 3 Daily English Lunch Specials in Prague"
         top_tag = "DAILY LUNCH · PRAGUE"
         cover_sub = f"Fresh Czech polední menu picks in English ({menu_date})."
         cta_btn = "Open today's lunch board"
@@ -699,6 +774,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
 
     elif ctype == "events":
         events = item.meta["events"]
+        today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         segments.append(("cover", "Here are three English-friendly events happening in Prague this week."))
         for idx, ev in enumerate(events[:3], 1):
             ev_title = _strip_source_prefix(str(ev.get("title") or "Prague Event").strip())
@@ -708,23 +784,37 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             price_disp = "Free Entry" if price_val <= 0 else _czk_disp(price_val)
             price_spoken = "with free entry" if price_val <= 0 else f"with tickets at {_czk_words(price_val)}"
             start_day = str(ev.get("starts_at") or "")[:10]
-            day_spoken = iso_date_to_words(start_day)
+            end_day = str(ev.get("ends_at") or start_day)[:10]
+            if start_day and start_day < today_iso and end_day >= today_iso:
+                date_clause = f" running through {iso_date_to_words(end_day)}."
+                date_card = f"Through {end_day}"
+            elif start_day:
+                date_clause = f" on {iso_date_to_words(start_day)}."
+                date_card = start_day
+            else:
+                date_clause = "."
+                date_card = "This week"
+            if venue.lower().startswith("prague ") or venue.lower() == f"praha {p_num}":
+                where_spoken = f"in Prague {int_to_words(p_num)}"
+                eyebrow_txt = f"Prague {p_num}"
+            else:
+                where_spoken = f"at {venue} in Prague {int_to_words(p_num)}"
+                eyebrow_txt = f"{venue} · Prague {p_num}"
             segments.append(
                 (
                     f"item_{idx}",
-                    f"Number {ordinals[idx - 1]}: {ev_title} at {venue} in Prague {int_to_words(p_num)}, {price_spoken}"
-                    + (f" on {day_spoken}." if day_spoken else "."),
+                    f"Number {ordinals[idx - 1]}: {ev_title} {where_spoken}, {price_spoken}{date_clause}",
                 )
             )
             cards.append(
                 {
                     "rank": f"0{idx}",
                     "badge": price_disp.upper(),
-                    "eyebrow": f"{venue} · Prague {p_num}",
+                    "eyebrow": eyebrow_txt,
                     "title": truncate_word_boundary(ev_title, 76),
                     "teaser_left": truncate_word_boundary(ev_title, 28),
                     "teaser_right": price_disp,
-                    "metrics": [("ENTRY", price_disp), ("DATE", start_day or "This week")],
+                    "metrics": [("ENTRY", price_disp), ("DATE", date_card)],
                     "summary": _clean_en_sentence(str(ev.get("summary_en") or ""), 135),
                 }
             )
@@ -772,6 +862,8 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             rent = int(fl.get("rent_czk") or 0)
             util = int(fl.get("utilities_czk") or 0) + int(fl.get("energy_separate_czk") or 0)
             all_in = rent + util
+            basis_spoken = "per month all-in" if util > 0 else "per month base rent"
+            basis_metric = "ALL-IN MONTHLY" if util > 0 else "BASE MONTHLY"
             p_num = _district_num(fl, 2)
             d_name = str(fl.get("district_name") or f"Prague {p_num}").strip()
             area_spoken = _primary_area_spoken(d_name, p_num)
@@ -781,7 +873,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             segments.append(
                 (
                     f"item_{idx}",
-                    f"Number {ordinals[idx - 1]}: a {_spoken_layout(layout)} in {loc_spoken} at {_czk_words(all_in)} per month all-in.",
+                    f"Number {ordinals[idx - 1]}: a {_spoken_layout(layout)} in {loc_spoken} at {_czk_words(all_in)} {basis_spoken}.",
                 )
             )
             cards.append(
@@ -792,7 +884,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                     "title": truncate_word_boundary(t_clean, 74),
                     "teaser_left": f"Prague {p_num} · {layout.upper()}",
                     "teaser_right": f"{_czk_disp(all_in)}/mo",
-                    "metrics": [("ALL-IN MONTHLY", f"{_czk_disp(all_in)}/mo"), ("AGENCY FEE", "0 CZK")],
+                    "metrics": [(basis_metric, f"{_czk_disp(all_in)}/mo"), ("AGENCY FEE", "0 CZK")],
                     "summary": _clean_en_sentence(str(fl.get("summary_en") or ""), 135),
                 }
             )
@@ -809,7 +901,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         line2=teaser_summary,
         line3_short="Full English details at praguekey.com (link in bio)",
         url=item.url,
-        telegram_body=f"{headline}\n" + "\n".join(f"{c['rank']}. {c['eyebrow']} — {c['title']} ({c['teaser_right']})" for c in cards),
+        telegram_body=f"{headline}\n" + "\n".join(f"{c['rank']}. {c['eyebrow']}: {c['title']} ({c['teaser_right']})" for c in cards),
         linkedin_body=f"{headline}: {teaser_summary}.",
     )
 

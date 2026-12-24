@@ -149,9 +149,12 @@ def resolve_project_channel_id(
 
 
 def _slack_safe_json_dumps(payload: dict[str, Any]) -> str:
-    """Serialize JSON with RFC-8259 `\\/` URL escaping so Slack never auto-links `<https://...%22}>` and corrupts closing quotes."""
+    """Serialize JSON with RFC-8259 `\\/` + `\\u002e` + `\\u0026` escaping so Slack never auto-links URLs/bare domains or turns `&` into `&amp;`."""
     raw = json.dumps(payload, ensure_ascii=False)
-    return raw.replace("https://", "https:\\/\\/").replace("http://", "http:\\/\\/")
+    raw = raw.replace("https://", "https:\\/\\/").replace("http://", "http:\\/\\/")
+    raw = raw.replace("&", "\\u0026")
+    raw = re.sub(r"\.(com|io|ai|cz|org|net|co|uk|dev|app)\b", r"\\u002e\1", raw, flags=re.IGNORECASE)
+    return raw
 
 
 def build_publish_json(

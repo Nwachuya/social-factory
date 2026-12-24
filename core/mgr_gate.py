@@ -110,18 +110,29 @@ def detect_stutter_or_repetition(text: str) -> list[str]:
 
 
 def transcribe_mp4_audio(mp4_path: Path) -> str | None:
-    """Transcribe the actual rendered MP4 audio track using faster-whisper or CLI whisper."""
+    """Transcribe the actual rendered MP4 audio track using faster-whisper (via ffmpeg 16kHz PCM, bypassing PyAV) or CLI whisper."""
     if not mp4_path.exists():
         return None
     try:
         from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+        import numpy as np  # type: ignore[import-not-found]
 
-        model = _WHISPER_MODEL_CACHE.get("base.en")
-        if model is None:
-            model = WhisperModel("base.en", device="cpu", compute_type="int8")
-            _WHISPER_MODEL_CACHE["base.en"] = model
-        segs, _info = model.transcribe(str(mp4_path), language="en", beam_size=1)
-        return " ".join(s.text.strip() for s in segs if s.text and s.text.strip()).strip()
+        if shutil.which("ffmpeg"):
+            pcm_proc = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", str(mp4_path),
+                    "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-",
+                ],
+                capture_output=True,
+            )
+            if pcm_proc.returncode == 0 and len(pcm_proc.stdout) > 3200:
+                audio_np = np.frombuffer(pcm_proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+                model = _WHISPER_MODEL_CACHE.get("base.en")
+                if model is None:
+                    model = WhisperModel("base.en", device="cpu", compute_type="int8")
+                    _WHISPER_MODEL_CACHE["base.en"] = model
+                segs, _info = model.transcribe(audio_np, language="en", beam_size=1)
+                return " ".join(s.text.strip() for s in segs if s.text and s.text.strip()).strip()
     except ImportError:
         pass
     except Exception as exc:
