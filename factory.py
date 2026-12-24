@@ -35,7 +35,7 @@ from core.ledger import (  # noqa: E402
     pick_next_project_id,
     record_posted_item,
 )
-from core.mgr_gate import evaluate_bundle  # noqa: E402
+from core.mgr_gate import evaluate_bundle, run_hard_qa  # noqa: E402
 from core.recorder import record_live_page_walkthrough, verify_live_page_http  # noqa: E402
 from core.slack_delivery import (  # noqa: E402
     build_publish_json,
