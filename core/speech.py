@@ -1,4 +1,4 @@
-"""Natural TTS speech helpers, number/currency/date word expansion & edge-tts synthesis."""
+"""Natural TTS speech helpers, exact number/currency/date word expansion & edge-tts synthesis."""
 
 from __future__ import annotations
 
@@ -75,17 +75,15 @@ def year_to_words(year: int) -> str:
 
 
 def amount_currency_to_words(amount: float, currency_code: str) -> str:
+    """Expand an exact monetary amount into natural English words without rounding away hundreds (e.g. 15,500 -> fifteen thousand five hundred)."""
     code = (currency_code or "").strip().upper()
     singular, plural = _CURRENCY_WORDS.get(code, _CURRENCY_WORDS.get(currency_code, ("dollar", "dollars")))
-    if amount >= 1_000_000:
+    if amount >= 1_000_000 and int(round(amount)) % 100_000 == 0:
         millions = round(amount / 1_000_000, 1)
         whole = int(millions)
         frac = int(round((millions - whole) * 10))
         num_words = f"{int_to_words(whole)} million" if frac == 0 else f"{int_to_words(whole)} point {_ONES[frac]} million"
         return f"{num_words} {plural}"
-    if amount >= 1_000:
-        thousands = int(round(amount / 1_000))
-        return f"{int_to_words(thousands)} thousand {plural}"
     rounded = int(round(amount))
     unit = singular if rounded == 1 else plural
     return f"{int_to_words(rounded)} {unit}"
@@ -111,8 +109,8 @@ def truncate_word_boundary(text: str, max_chars: int) -> str:
 
 
 def normalize_for_speech(text: str, domain_pronunciations: dict[str, str] | None = None) -> str:
-    """Apply domain pronunciation replacements and strip TTS-unfriendly symbols."""
-    out = (text or "").replace("_", " ")
+    """Apply domain pronunciation replacements and expand TTS-unfriendly symbols (& -> and)."""
+    out = (text or "").replace("_", " ").replace("&amp;", " and ").replace("&", " and ")
     for raw_dom, spoken_dom in (domain_pronunciations or {}).items():
         if raw_dom and spoken_dom:
             out = re.sub(re.escape(raw_dom), spoken_dom, out, flags=re.IGNORECASE)
@@ -146,7 +144,7 @@ async def _synth_edge_tts(
 ) -> tuple[list[dict[str, float | str]], list[dict[str, float | str]]]:
     import edge_tts
 
-    communicate = edge_tts.Communicate(spoken_text, voice, rate=rate, pitch=pitch)
+    communicate = edge_tts.Communicate(spoken_text, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
     word_events: list[dict[str, float | str]] = []
     sent_events: list[dict[str, float | str]] = []
     with mp3_path.open("wb") as out_f:
@@ -183,17 +181,17 @@ def synthesize_voiceover(
     rate: str = DEFAULT_VOICE_RATE,
     pitch: str = DEFAULT_VOICE_PITCH,
 ) -> dict[str, object]:
-    """Synthesize MP3 and return duration, CTA start second, and word/sentence timings."""
+    """Synthesize ONE single-take MP3 and return duration, CTA start second, and word timings."""
     mp3_path.parent.mkdir(parents=True, exist_ok=True)
     spoken = normalize_for_speech(script_text, domain_pronunciations=domain_pronunciations)
     words, sentences = asyncio.run(_synth_edge_tts(spoken, mp3_path, voice, rate, pitch))
     duration = measure_audio_duration(mp3_path, fallback_words=len(spoken.split()))
 
     cta_start = max(duration - 6.0, 7.0)
-    for ev in reversed(sentences or words):
-        txt = str(ev.get("text") or "").lower()
-        if any(tok.lower() in txt for tok in cta_hint_tokens if tok):
-            off = float(ev.get("offset_sec", 0.0))
+    for idx in range(len(words) - 1, -1, -1):
+        window_txt = " ".join(str(w.get("text") or "") for w in words[max(0, idx - 4) : idx + 2]).lower()
+        if any(tok.lower() in window_txt for tok in cta_hint_tokens if tok):
+            off = float(words[max(0, idx - 3)].get("offset_sec", 0.0))
             if off > 6.5:
                 cta_start = off
                 break

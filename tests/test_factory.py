@@ -21,7 +21,7 @@ from core.ledger import (  # noqa: E402
     record_posted_item,
 )
 from core.llm_rotator import build_provider_slots, extract_json_object  # noqa: E402
-from core.mgr_gate import evaluate_bundle, run_hard_qa  # noqa: E402
+from core.mgr_gate import _word_coverage_ratio, detect_stutter_or_repetition, evaluate_bundle, run_hard_qa  # noqa: E402
 from core.recorder import build_karaoke_chunks  # noqa: E402
 from core.slack_delivery import (  # noqa: E402
     build_failure_json,
@@ -51,13 +51,15 @@ class TestSocialFactoryCore(unittest.TestCase):
     def test_speech_word_expansion_and_domain_pronunciation(self) -> None:
         self.assertEqual(int_to_words(42), "forty-two")
         self.assertEqual(amount_currency_to_words(250_000, "GBP"), "two hundred and fifty thousand pounds")
+        self.assertEqual(amount_currency_to_words(15_500, "CZK"), "fifteen thousand five hundred Czech crowns")
         self.assertEqual(amount_currency_to_words(29_000, "CZK"), "twenty-nine thousand Czech crowns")
         self.assertEqual(iso_date_to_words("2027-01-05"), "January fifth, twenty twenty-seven")
         spoken = normalize_for_speech(
-            "Check openittenders.com and praguekey.com",
+            "Check openittenders.com & praguekey.com",
             {"openittenders.com": "Open I T Tenders dot com", "praguekey.com": "Prague Key dot com"},
         )
         self.assertIn("Open I T Tenders dot com", spoken)
+        self.assertIn(" and ", spoken)
         self.assertIn("Prague Key dot com", spoken)
 
     def test_registry_has_openittenders_and_praguekey_on_distinct_channels(self) -> None:
@@ -293,11 +295,19 @@ class TestSocialFactoryCore(unittest.TestCase):
         self.assertEqual(tool_b["delivery_urgency"], "evergreen")
         self.assertEqual(evaluate_bundle(PK_PROFILE, tool_b, check_media=False, use_llm=False)["decision"], "APPROVED")
 
-    def test_praguekey_mgr_blocks_scraped_portal_leak_and_raw_czk_in_speech(self) -> None:
+    def test_praguekey_mgr_blocks_stutters_scraped_portal_leak_and_raw_czk(self) -> None:
+        self.assertTrue(detect_stutter_or_repetition("A zero-commission two-room flat flat opened in Prague"))
+        self.assertTrue(detect_stutter_or_repetition("in Prague one in Prague one today"))
+        cov = _word_coverage_ratio(
+            "A zero-commission two-room flat opened in Prague one at fifteen thousand five hundred Czech crowns on Prague Key dot com",
+            "A zero-commission 2-room flat opened in Prague 1 at 15,500 Czech crowns on PragueKey.com.",
+        )
+        self.assertGreater(cov, 0.90)
+
         leaked = {
             "content_type": "flats",
             "valid_until": "2027-01-10T00:00:00Z",
-            "voiceover_script": "We scraped this 2+kk from Bezrealitky for 25000 CZK on Prague Key dot com.",
+            "voiceover_script": "A two-room flat flat just scraped this 2+kk from Bezrealitky for 25000 CZK on Prague Key dot com.",
             "caption": "Direct Flat\nPrague 2\nDetails in bio",
             "captions": {
                 "telegram": "Direct Flat https://praguekey.com/flats/x/",
@@ -305,10 +315,18 @@ class TestSocialFactoryCore(unittest.TestCase):
                 "linkedin": "Direct Flat\nhttps://praguekey.com/flats/x/",
             },
         }
-        failures = run_hard_qa(leaked, PK_PROFILE.mgr_rules, check_media=False)
+        failures, _ = run_hard_qa(leaked, PK_PROFILE.mgr_rules, check_media=False)
+        self.assertTrue(any("flat flat" in f.lower() for f in failures), failures)
         self.assertTrue(any("bezrealitky" in f.lower() for f in failures), failures)
         self.assertTrue(any("CZK" in f for f in failures), failures)
         self.assertTrue(any("+kk" in f for f in failures), failures)
+
+        # Verify Slack-safe JSON escaping prevents raw `https://` auto-linking while decoding back to `https://`
+        raw_slack_json = build_publish_json(PK_PROFILE, leaked, mgr_score=4)
+        self.assertNotIn("https://", raw_slack_json)
+        self.assertIn("https:\\/\\/", raw_slack_json)
+        decoded = json.loads(raw_slack_json)
+        self.assertEqual(decoded["x"], "Direct Flat\nhttps://praguekey.com/flats/x/")
 
     def test_llm_rotator_has_zero_hardcoded_models_and_failure_json_is_parseable(self) -> None:
         self.assertEqual(build_provider_slots({}), [])

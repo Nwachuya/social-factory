@@ -51,9 +51,9 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
         "slug": "tool-move-in-cost",
         "title": "Prague Move-In Cash & Deposit Limit Calculator",
         "url": f"{SITE_ORIGIN}/tools/move-in-cost/",
-        "summary": "Check your real day-one Prague signing cash, statutory three-month deposit ceiling, and zero-fee savings before wiring a crown.",
+        "summary": "Check your exact day-one Prague signing cash, statutory three-month deposit ceiling, and zero-fee savings before wiring a crown.",
         "voiceover": (
-            "Before you wire a deposit on a Prague flat, check your exact day-one signing cash in ten seconds. "
+            "Before wiring a deposit on a Prague flat, check your exact day-one signing cash in ten seconds. "
             "On Prague Key dot com, open the free Move-In Cost Calculator, enter the monthly rent and building utilities, "
             "and switch between direct-owner and agency listings. "
             "It flags deposits above the statutory three-month Czech limit and calculates your full upfront total in crowns and euros. "
@@ -127,7 +127,24 @@ def _http_json(path: str) -> Any:
 
 
 def _strip_source_prefix(text: str) -> str:
-    return PK_FORBIDDEN_RE.sub("", text or "").strip()
+    s = PK_FORBIDDEN_RE.sub("", text or "")
+    s = s.replace("&amp;", "and").replace("&", "and").replace("—", " - ")
+    return re.sub(r"\s+", " ", s).strip(" -_·")
+
+
+def _clean_file_slug(prefix: str, raw_slug: str) -> str:
+    cleaned = PK_FORBIDDEN_RE.sub("", raw_slug or "")
+    cleaned = re.sub(r"[^a-zA-Z0-9-]+", "-", cleaned).strip("-").lower()
+    cleaned = re.sub(r"-{2,}", "-", cleaned)
+    return f"{prefix}-{cleaned[:52]}" if cleaned else prefix
+
+
+def _primary_area_spoken(district_name: str, p_num: int) -> str:
+    raw = str(district_name or "").replace("&amp;", "and").strip()
+    if not raw or raw.lower() == f"prague {p_num}":
+        return ""
+    first = re.split(r"[,&/]", raw)[0].strip()
+    return first if len(first) >= 3 else ""
 
 
 def _district_num(obj: dict[str, Any], default: int = 1) -> int:
@@ -271,7 +288,7 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                         out.append(
                             CandidateItem(
                                 item_key=f"flat:{fl['slug']}",
-                                slug=f"flat-{fl['slug'][:54]}",
+                                slug=_clean_file_slug("flat", str(fl["slug"])),
                                 title=str(fl.get("title_en") or f"Zero-Fee {fl.get('layout') or ''} Flat in Prague {fl.get('prague_num') or ''}").strip(),
                                 url=f"{SITE_ORIGIN}/flats/{fl['slug']}/",
                                 content_type="flats",
@@ -313,7 +330,7 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                         out.append(
                             CandidateItem(
                                 item_key=f"job:{jb['slug']}",
-                                slug=f"job-{jb['slug'][:54]}",
+                                slug=_clean_file_slug("job", str(jb["slug"])),
                                 title=str(jb.get("title") or "English Role in Prague").strip(),
                                 url=f"{SITE_ORIGIN}/jobs/{jb['slug']}/",
                                 content_type="jobs",
@@ -432,22 +449,31 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         all_in = rent + util
         p_num = _district_num(fl, 2)
         d_name = str(fl.get("district_name") or f"Prague {p_num}").strip()
+        area_spoken = _primary_area_spoken(d_name, p_num)
+        loc_spoken = f"Prague {int_to_words(p_num)}, {area_spoken}," if area_spoken else f"Prague {int_to_words(p_num)}"
         layout = str(fl.get("layout") or "2+kk").strip()
         sqm = int(fl.get("sqm") or 0)
         title_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} Flat in Prague {p_num}"))
 
+        # NOTE: _spoken_layout("2+kk") already ends in "flat"/"studio" — never append "flat" a second time!
         s1 = (
-            f"A zero-commission {_spoken_layout(layout)} flat just opened in Prague {int_to_words(p_num)} {d_name} "
-            f"for {_czk_words(all_in)} per month all-in, with zero agency fee."
+            f"A zero-commission {_spoken_layout(layout)} opened in {loc_spoken} "
+            f"at {_czk_words(all_in)} per month all-in."
         )
-        s2 = (
-            f"Monthly base rent is {_czk_words(rent)}, building services and utilities are {_czk_words(util)}, "
-            f"and the refundable security deposit is {_czk_words(dep)}."
-        )
+        if util > 0:
+            s2 = (
+                f"Monthly base rent is {_czk_words(rent)}, building services and utilities are {_czk_words(util)}, "
+                f"and the refundable security deposit is {_czk_words(dep)}."
+            )
+        else:
+            s2 = (
+                f"Monthly rent is {_czk_words(rent)} with utilities billed separately, "
+                f"and the refundable security deposit is {_czk_words(dep)}."
+            )
         furn_txt = "furnished" if fl.get("furnished") in (1, True, "furnished", "yes") else "unfurnished"
-        sqm_txt = f"{int_to_words(sqm)} square meters, " if sqm > 0 else ""
+        sqm_txt = f"{int_to_words(sqm)}-square-meter " if sqm > 0 else ""
         s3 = (
-            f"The flat offers {sqm_txt}{furn_txt} rooms, an English lease breakdown, and a ready-to-copy polite Czech viewing message for the owner."
+            f"This {sqm_txt}{furn_txt} listing includes an English lease breakdown and a ready-to-copy polite Czech viewing message for the owner."
         )
         s4 = (
             "Visit Prague Key dot com and turn on instant flat alerts on Telegram or Web Push so you message direct owners first."
@@ -460,7 +486,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             line3_short="Full English breakdown & Czech owner reply at praguekey.com (link in bio)",
             url=item.url,
             telegram_body=(
-                f"Direct-owner {layout} in Prague {p_num} ({d_name}) — {_czk_disp(all_in)}/mo all-in with 0 CZK agency fee.\n"
+                f"Direct-owner {layout} in Prague {p_num} ({d_name}): {_czk_disp(all_in)}/mo all-in with 0 CZK agency fee.\n"
                 f"Rent {_czk_disp(rent)} · Utilities {_czk_disp(util)} · Deposit {_czk_disp(dep)}."
             ),
             linkedin_body=(
@@ -535,13 +561,14 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         s_min = int(jb.get("salary_min_czk") or 0)
         s_max = int(jb.get("salary_max_czk") or 0)
         work_mode = str(jb.get("work_mode") or "Prague").strip()
-        contract = str(jb.get("contract_type") or "Full-time").replace("HPP", "full-time employee").strip()
+        raw_contract = str(jb.get("contract_type") or "Full-time").strip()
+        contract = re.sub(r"\bHPP(?:\s+employee)?\b", "full-time employee", raw_contract, flags=re.IGNORECASE).strip()
         has_sal = s_max > 0 or s_min > 0
         sal_disp = f"{_czk_disp(s_max or s_min)}/mo" if has_sal else "English Team"
         sal_spoken = f"paying up to {_czk_words(s_max or s_min)} per month" if has_sal else "for English speakers with no Czech required"
 
         s1 = f"{company} in Prague {int_to_words(p_num)} is hiring a {role}, {sal_spoken}."
-        s2 = f"The position runs on a {contract} setup in {work_mode} mode, and everyday team communication runs in English."
+        s2 = f"The position runs on a {contract} setup in {work_mode} mode, and everyday workplace communication runs in English."
         visa_raw = str(jb.get("visa_sponsorship") or "").lower()
         visa_line = "Visa and EU Blue Card support is noted on the listing." if "blue" in visa_raw or "visa" in visa_raw or "employee" in visa_raw else "Check the listing for full contract and application steps."
         s3 = f"{_clean_en_sentence(str(jb.get('summary_en') or ''), 145)} {visa_line}".strip()
@@ -710,7 +737,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
 
     elif ctype == "jobs":
         jobs = item.meta["jobs"]
-        segments.append(("cover", "Here are three Prague companies hiring in English right now with no Czech required."))
+        segments.append(("cover", "Here are three Prague employers hiring in English this week with no Czech required."))
         for idx, jb in enumerate(jobs[:3], 1):
             role = _strip_source_prefix(str(jb.get("title") or "English Role").strip())
             comp = _strip_source_prefix(str(jb.get("company_name") or "Prague Company").strip())
@@ -740,19 +767,21 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
 
     else:  # flats roundup
         flats = item.meta["flats"]
-        segments.append(("cover", "Here are three zero-commission Prague flats open directly from owners right now."))
+        segments.append(("cover", "Here are three zero-commission Prague flats available directly from owners."))
         for idx, fl in enumerate(flats[:3], 1):
             rent = int(fl.get("rent_czk") or 0)
             util = int(fl.get("utilities_czk") or 0) + int(fl.get("energy_separate_czk") or 0)
             all_in = rent + util
             p_num = _district_num(fl, 2)
             d_name = str(fl.get("district_name") or f"Prague {p_num}").strip()
+            area_spoken = _primary_area_spoken(d_name, p_num)
+            loc_spoken = f"Prague {int_to_words(p_num)}, {area_spoken}" if area_spoken else f"Prague {int_to_words(p_num)}"
             layout = str(fl.get("layout") or "2+kk").strip()
             t_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} in {d_name}").strip())
             segments.append(
                 (
                     f"item_{idx}",
-                    f"Number {ordinals[idx - 1]}: a {_spoken_layout(layout)} in Prague {int_to_words(p_num)} {d_name} for {_czk_words(all_in)} per month all-in, zero agency fee.",
+                    f"Number {ordinals[idx - 1]}: a {_spoken_layout(layout)} in {loc_spoken} at {_czk_words(all_in)} per month all-in.",
                 )
             )
             cards.append(

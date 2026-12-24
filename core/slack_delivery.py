@@ -148,6 +148,12 @@ def resolve_project_channel_id(
     return token, ch_id
 
 
+def _slack_safe_json_dumps(payload: dict[str, Any]) -> str:
+    """Serialize JSON with RFC-8259 `\\/` URL escaping so Slack never auto-links `<https://...%22}>` and corrupts closing quotes."""
+    raw = json.dumps(payload, ensure_ascii=False)
+    return raw.replace("https://", "https:\\/\\/").replace("http://", "http:\\/\\/")
+
+
 def build_publish_json(
     profile: ProjectProfile,
     bundle: dict[str, Any],
@@ -181,7 +187,7 @@ def build_publish_json(
     for plat in ("instagram", "facebook", "linkedin", "x"):
         if plat in profile.active_platforms or caps.get(plat):
             payload[plat] = str(caps.get(plat) or unified).strip()
-    return json.dumps(payload, ensure_ascii=False)
+    return _slack_safe_json_dumps(payload)
 
 
 def build_failure_json(
@@ -199,7 +205,7 @@ def build_failure_json(
         "reason": reason,
         "run_url": run_url,
     }
-    return json.dumps(payload, ensure_ascii=False)
+    return _slack_safe_json_dumps(payload)
 
 
 def upload_approved_reel(

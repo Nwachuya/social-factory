@@ -60,7 +60,7 @@ CLOSERS = (
 
 
 def _clean_spoken_title(title: str, buyer: str = "") -> str:
-    t = (title or "").replace("_", " ").strip()
+    t = (title or "").replace("_", " ").replace("&amp;", "and").replace("&", "and").replace("—", " ").strip()
     t = re.sub(r"^[A-Z]{2}-[A-Za-z\s]{2,28}:\s*", "", t)
     t = re.sub(r"^(?:[A-Za-z]{1,6}[-/\s]?\d[\w/-]*|\d[\w/-]{3,})\s*(?:[-:/–—]\s*|\s+)", "", t)
     if buyer and len(buyer.strip()) >= 4:
@@ -178,7 +178,7 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
         ]
         cards: list[dict[str, Any]] = []
         for idx, t in enumerate(t_list[:3], 1):
-            buyer = str((t.get("buyer") or {}).get("name") or "Public Buyer").strip()
+            buyer = str((t.get("buyer") or {}).get("name") or "Public Buyer").replace("—", "-").replace("&", "and").strip()
             if buyer.isupper() and len(buyer) > 6:
                 buyer = buyer.title()
             c_title = _clean_spoken_title(str(t.get("title") or ""), buyer)
@@ -247,7 +247,7 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
 
     # Single Tender 4-Scene Deep-Dive (`editorial_broll_4scene`)
     t = item.meta
-    buyer = str((t.get("buyer") or {}).get("name") or "A public sector buyer").strip()
+    buyer = str((t.get("buyer") or {}).get("name") or "A public sector buyer").replace("—", "-").replace("&", "and").strip()
     if buyer.isupper() and len(buyer) > 6:
         buyer = buyer.title()
     region_code = str(t.get("region") or t.get("country_code") or "UK").upper()

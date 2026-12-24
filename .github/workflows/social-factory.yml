@@ -37,10 +37,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install ffmpeg, Playwright & edge-tts
+      - name: Install ffmpeg, Playwright, edge-tts & faster-whisper
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          python3 -m pip install --upgrade pip playwright edge-tts
+          python3 -m pip install --upgrade pip playwright edge-tts faster-whisper
           python3 -m playwright install --with-deps chromium
 
       - name: Produce Multi-Format 9:16 Reel, Run Silent @mgr QA (1 Retry) & Deliver to Project Slack Channel

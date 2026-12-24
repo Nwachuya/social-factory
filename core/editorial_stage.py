@@ -19,6 +19,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -109,81 +110,82 @@ def fetch_pexels_portrait_video(
         return None
 
 
-async def _synth_segments_with_words(
+async def _synth_single_take_with_scene_timings(
     segments: list[tuple[str, str]],
     tmp_dir: Path,
     voice: str,
     domain_pronunciations: dict[str, str] | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[tuple[Path, float]], float]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Path, float]:
+    """Synthesize the ENTIRE script in ONE single continuous take (preserving natural human breath cadence)
+    and derive exact scene transition start times from WordBoundary offsets."""
     import edge_tts
 
-    timings: list[dict[str, Any]] = []
+    spoken_segments: list[tuple[str, str, int]] = []
+    for key, raw_text in segments:
+        sp = normalize_for_speech(raw_text, domain_pronunciations=domain_pronunciations)
+        word_cnt = len(re.findall(r"[A-Za-z0-9']+", sp))
+        spoken_segments.append((key, sp, max(1, word_cnt)))
+
+    full_spoken = " ".join(sp for _, sp, _ in spoken_segments)
+    raw_mp3 = tmp_dir / "single_take_raw.mp3"
+    comm = edge_tts.Communicate(full_spoken, voice, rate="-3%", pitch=DEFAULT_VOICE_PITCH, boundary="WordBoundary")
     all_words: list[dict[str, Any]] = []
-    mp3_paths: list[tuple[Path, float]] = []
-    t_cursor = 0.0
+    pre_roll = 0.06  # 60ms pre-roll prevents opening-syllable clipping
 
-    for i, (key, raw_text) in enumerate(segments):
-        spoken = normalize_for_speech(raw_text, domain_pronunciations=domain_pronunciations)
-        p = tmp_dir / f"seg_{i}_{key}.mp3"
-        comm = edge_tts.Communicate(spoken, voice, rate="-2%", pitch=DEFAULT_VOICE_PITCH, boundary="WordBoundary")
-        words: list[dict[str, Any]] = []
-        with p.open("wb") as out_f:
-            async for chunk in comm.stream():
-                if chunk.get("type") == "audio":
-                    out_f.write(chunk["data"])
-                elif chunk.get("type") == "WordBoundary":
-                    w_txt = str(chunk.get("text") or "").strip()
-                    if w_txt:
-                        words.append(
-                            {
-                                "t": round(t_cursor + float(chunk.get("offset", 0)) / 10_000_000.0, 3),
-                                "d": round(float(chunk.get("duration", 0)) / 10_000_000.0, 3),
-                                "w": w_txt,
-                            }
-                        )
-        probe = subprocess.run(
-            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(p)],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        dur = float(json.loads(probe.stdout)["format"]["duration"])
-        pause = 0.35
-        timings.append({"key": key, "start": round(t_cursor, 3), "dur": round(dur, 3), "pause": pause})
-        all_words.extend(words)
-        mp3_paths.append((p, dur + pause))
-        t_cursor += dur + pause
+    with raw_mp3.open("wb") as out_f:
+        async for chunk in comm.stream():
+            if chunk.get("type") == "audio":
+                out_f.write(chunk["data"])
+            elif chunk.get("type") == "WordBoundary":
+                w_txt = str(chunk.get("text") or "").strip()
+                if w_txt:
+                    all_words.append(
+                        {
+                            "t": round(pre_roll + float(chunk.get("offset", 0)) / 10_000_000.0, 3),
+                            "d": round(float(chunk.get("duration", 0)) / 10_000_000.0, 3),
+                            "w": w_txt,
+                        }
+                    )
 
-    return timings, all_words, mp3_paths, t_cursor
+    probe = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(raw_mp3)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    raw_dur = float(json.loads(probe.stdout)["format"]["duration"]) + pre_roll
 
+    total_expected_words = sum(cnt for _, _, cnt in spoken_segments)
+    total_actual_words = max(1, len(all_words))
 
-def _master_segmented_audio(mp3_paths: list[tuple[Path, float]], tmp: Path) -> Path:
-    af = "highpass=f=80,lowpass=f=12500,acompressor=threshold=-18dB:ratio=2.4:attack=15:release=140,loudnorm=I=-14:TP=-1.5:LRA=9"
-    wavs: list[Path] = []
-    for i, (p, target_dur) in enumerate(mp3_paths):
-        w = tmp / f"padded_{i}.wav"
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", str(p), "-af", f"apad=whole_dur={target_dur:.3f}", "-t", f"{target_dur:.3f}", str(w)],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        wavs.append(w)
-    concat_txt = tmp / "concat.txt"
-    concat_txt.write_text("\n".join(f"file '{w}'" for w in wavs), encoding="utf-8")
-    master_mp3 = tmp / "master.mp3"
+    timings: list[dict[str, Any]] = []
+    cum_expected = 0
+    for idx, (key, _sp, cnt) in enumerate(spoken_segments):
+        if idx == 0:
+            start_sec = 0.0
+        else:
+            mapped_idx = min(total_actual_words - 1, int(round((cum_expected / total_expected_words) * total_actual_words)))
+            start_sec = float(all_words[mapped_idx]["t"]) if all_words else round((cum_expected / total_expected_words) * raw_dur, 3)
+        cum_expected += cnt
+        next_idx = min(total_actual_words - 1, int(round((cum_expected / total_expected_words) * total_actual_words)))
+        end_sec = raw_dur if idx == len(spoken_segments) - 1 else (float(all_words[next_idx]["t"]) if all_words else raw_dur)
+        timings.append({"key": key, "start": round(start_sec, 3), "dur": round(max(0.5, end_sec - start_sec), 3)})
+
+    master_mp3 = tmp_dir / "master.mp3"
+    af = (
+        "adelay=60|60,"
+        "highpass=f=80,lowpass=f=12500,"
+        "acompressor=threshold=-18dB:ratio=2.2:attack=20:release=160,"
+        "loudnorm=I=-14:TP=-1.5:LRA=9,"
+        f"apad=pad_dur={ENDING_TAIL_SEC:.2f}"
+    )
     subprocess.run(
-        [
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-            "-af", f"{af},apad=pad_dur={ENDING_TAIL_SEC:.2f}",
-            "-c:a", "libmp3lame", "-b:a", "192k",
-            str(master_mp3),
-        ],
+        ["ffmpeg", "-y", "-i", str(raw_mp3), "-af", af, "-c:a", "libmp3lame", "-b:a", "192k", str(master_mp3)],
         check=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    return master_mp3
+    return timings, all_words, master_mp3, raw_dur
 
 
 def _build_word_chunks(all_words: list[dict[str, Any]], chunk_size: int = 4) -> list[dict[str, Any]]:
@@ -324,7 +326,7 @@ def render_editorial_4scene(
     theme: str = "dark",
     voice: str = DEFAULT_VOICE,
     domain_pronunciations: dict[str, str] | None = None,
-) -> tuple[Path, float]:
+) -> tuple[Path, float, list[str]]:
     """Render Format 1 (`editorial_broll_4scene`): 4 animated scenes over continuous Pexels B-roll."""
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is required for editorial_broll_4scene.")
@@ -335,11 +337,10 @@ def render_editorial_4scene(
 
     with tempfile.TemporaryDirectory(prefix="sf_4scene_") as td:
         tmp = Path(td)
-        timings, all_words, mp3_paths, total_audio = asyncio.run(
-            _synth_segments_with_words(segments, tmp, voice, domain_pronunciations)
+        timings, all_words, master_mp3, total_audio = asyncio.run(
+            _synth_single_take_with_scene_timings(segments, tmp, voice, domain_pronunciations)
         )
         total_sec = total_audio + ENDING_TAIL_SEC
-        master_mp3 = _master_segmented_audio(mp3_paths, tmp)
 
         pexels_queries = stage_spec.get("pexels_queries") or ("modern architecture", "city skyline")
         broll_mp4 = fetch_pexels_portrait_video(pexels_queries, math.ceil(total_sec) + 2, tmp / "broll.mp4")
@@ -526,7 +527,8 @@ window.__START_ANIM = () => {{
 }};
 </script></body></html>"""
 
-        return _record_html_stage_to_mp4(stage_html, master_mp3, total_sec, output_mp4, tmp)
+        out_p, dur_s = _record_html_stage_to_mp4(stage_html, master_mp3, total_sec, output_mp4, tmp)
+        return out_p, dur_s, [str(w["w"]) for w in all_words]
 
 
 def render_editorial_roundup(
@@ -538,7 +540,7 @@ def render_editorial_roundup(
     theme: str = "dark",
     voice: str = DEFAULT_VOICE,
     domain_pronunciations: dict[str, str] | None = None,
-) -> tuple[Path, float]:
+) -> tuple[Path, float, list[str]]:
     """Render Format 2 (`editorial_broll_roundup`): Cover + 01..0N countdown cards + CTA over Pexels B-roll."""
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is required for editorial_broll_roundup.")
@@ -550,11 +552,10 @@ def render_editorial_roundup(
 
     with tempfile.TemporaryDirectory(prefix="sf_roundup_") as td:
         tmp = Path(td)
-        timings, all_words, mp3_paths, total_audio = asyncio.run(
-            _synth_segments_with_words(segments, tmp, voice, domain_pronunciations)
+        timings, all_words, master_mp3, total_audio = asyncio.run(
+            _synth_single_take_with_scene_timings(segments, tmp, voice, domain_pronunciations)
         )
         total_sec = total_audio + ENDING_TAIL_SEC
-        master_mp3 = _master_segmented_audio(mp3_paths, tmp)
 
         pexels_queries = stage_spec.get("pexels_queries") or ("city architecture", "modern office")
         broll_mp4 = fetch_pexels_portrait_video(pexels_queries, math.ceil(total_sec) + 2, tmp / "broll.mp4")
@@ -733,4 +734,5 @@ window.__START_ANIM = () => {{
 }};
 </script></body></html>"""
 
-        return _record_html_stage_to_mp4(stage_html, master_mp3, total_sec, output_mp4, tmp)
+        out_p, dur_s = _record_html_stage_to_mp4(stage_html, master_mp3, total_sec, output_mp4, tmp)
+        return out_p, dur_s, [str(w["w"]) for w in all_words]

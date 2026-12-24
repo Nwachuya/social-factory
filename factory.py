@@ -77,7 +77,7 @@ def produce_once_for_item(
         bundle["duration_sec"] = 44.0
         bundle["files"] = {"voiceover_mp3": "", "video_mp4": ""}
     elif fmt == "editorial_broll_4scene":
-        _, total_sec = render_editorial_4scene(
+        _, total_sec, tts_words = render_editorial_4scene(
             visuals=profile.visuals,
             brand_name=profile.brand_name,
             stage_spec=bundle["stage_spec"],
@@ -88,9 +88,10 @@ def produce_once_for_item(
         )
         bundle["theme"] = chosen_theme
         bundle["duration_sec"] = total_sec
+        bundle["tts_words"] = tts_words
         bundle["files"] = {"voiceover_mp3": str(mp3_path), "video_mp4": str(mp4_path)}
     elif fmt == "editorial_broll_roundup":
-        _, total_sec = render_editorial_roundup(
+        _, total_sec, tts_words = render_editorial_roundup(
             visuals=profile.visuals,
             brand_name=profile.brand_name,
             stage_spec=bundle["stage_spec"],
@@ -101,6 +102,7 @@ def produce_once_for_item(
         )
         bundle["theme"] = chosen_theme
         bundle["duration_sec"] = total_sec
+        bundle["tts_words"] = tts_words
         bundle["files"] = {"voiceover_mp3": str(mp3_path), "video_mp4": str(mp4_path)}
     elif fmt == "interactive_tool_demo":
         tts_meta = synthesize_voiceover(
@@ -127,6 +129,7 @@ def produce_once_for_item(
         )
         bundle["theme"] = chosen_theme
         bundle["duration_sec"] = round(dur_sec + profile.web_flow.trailing_tail_sec, 2)
+        bundle["tts_words"] = [str(w.get("text") or "") for w in words if w.get("text")]
         bundle["files"] = {"voiceover_mp3": str(mp3_path), "video_mp4": str(mp4_path)}
     else:
         raise ValueError(f"Unsupported video_format '{fmt}' on item '{item.slug}'")
