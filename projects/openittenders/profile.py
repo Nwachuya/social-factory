@@ -258,7 +258,7 @@ PROFILE = ProjectProfile(
     brand_name="Open IT Tenders",
     spoken_domain="Open I T Tenders dot com",
     site_origin=SITE_ORIGIN,
-    slack_channel="social-openittenders",
+    slack_channel="C0D0UMGN1EC",  # #openittenders (synced in Softr HQ -> projects)
     enabled=True,
     domain_pronunciations={
         "openittenders.com": "Open I T Tenders dot com",

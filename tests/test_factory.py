@@ -130,9 +130,10 @@ class TestSocialFactoryCore(unittest.TestCase):
             tok1, ch1 = resolve_project_channel_id(OIT_PROFILE, environ={"SLACK_BOT_TOKEN": "xoxb-central"})
             tok2, ch2 = resolve_project_channel_id(fmat, environ={"SLACK_BOT_TOKEN": "xoxb-central"})
 
-        self.assertEqual((tok1, ch1), ("xoxb-central", "C0111OIT99"))
+        self.assertEqual((tok1, ch1), ("xoxb-central", "C0D0UMGN1EC"))
         self.assertEqual((tok2, ch2), ("xoxb-central", "C0222FMAT88"))
         self.assertNotEqual(ch1, ch2)
+        self.assertTrue(any(m == "conversations.join" for m, _ in calls))
         self.assertTrue(any(m == "conversations.create" for m, _ in calls))
 
     def test_llm_rotator_has_zero_hardcoded_models(self) -> None:
@@ -182,7 +183,7 @@ class TestSocialFactoryCore(unittest.TestCase):
         approved_parsed = json.loads(build_publish_json(OIT_PROFILE, bundle, mgr_score=5))
         self.assertEqual(approved_parsed["status"], "approved")
         self.assertEqual(approved_parsed["project"], "openittenders")
-        self.assertEqual(approved_parsed["channel"], "social-openittenders")
+        self.assertEqual(approved_parsed["channel"], "C0D0UMGN1EC")
         self.assertEqual(approved_parsed["mgr_score"], 5)
         self.assertNotIn("http", approved_parsed["caption"])
         self.assertIn("https://openittenders.com/tender/us-austin-llm-1/", approved_parsed["x"])
@@ -190,7 +191,7 @@ class TestSocialFactoryCore(unittest.TestCase):
         failed_parsed = json.loads(build_failure_json(OIT_PROFILE, reason="Blank frame 0", run_url="https://github.com/r/1"))
         self.assertEqual(failed_parsed["status"], "failed_qa")
         self.assertEqual(failed_parsed["project"], "openittenders")
-        self.assertEqual(failed_parsed["channel"], "social-openittenders")
+        self.assertEqual(failed_parsed["channel"], "C0D0UMGN1EC")
 
     def test_per_project_mgr_rules_isolate_brand_constraints(self) -> None:
         bad_oit = {

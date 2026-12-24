@@ -96,6 +96,11 @@ def resolve_project_channel_id(
         raise ValueError(f"Project '{profile.project_id}' has no dedicated slack_channel configured.")
 
     if CHANNEL_ID_RE.match(configured):
+        if token and configured.startswith("C"):
+            try:
+                _slack_api_call("conversations.join", token, json_body={"channel": configured})
+            except Exception:
+                pass
         return token, configured
 
     ch_name = normalize_channel_name(configured)
