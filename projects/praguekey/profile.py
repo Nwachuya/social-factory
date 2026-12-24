@@ -18,6 +18,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from core.http_client import fetch_json_resilient
 from core.mgr_gate import load_banned_tokens
 from core.speech import (
     amount_currency_to_words,
@@ -112,18 +113,7 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
 
 
 def _http_json(path: str) -> Any:
-    req = urllib.request.Request(
-        f"{SITE_ORIGIN}{path}",
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Accept": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    return fetch_json_resilient(f"{SITE_ORIGIN}{path}", timeout_sec=25)
 
 
 def _strip_source_prefix(text: str) -> str:

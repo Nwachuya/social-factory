@@ -13,6 +13,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from core.http_client import fetch_json_resilient
+from core.mgr_gate import load_banned_tokens
 from core.speech import amount_currency_to_words, int_to_words, iso_date_to_words, truncate_word_boundary
 from projects.base import BrandVisuals, CandidateItem, MgrRules, ProjectProfile, WebFlowConfig
 
@@ -75,8 +77,14 @@ def _clean_complete_sentence(text: str, max_chars: int = 200) -> str:
     cleaned = re.sub(r"\b[A-Z]{2,6}[-/]?\d{3,6}\b\s*[-:–]?\s*", "", cleaned).strip()
     cleaned = re.sub(r"\bchanges\b", "updates", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bchange\b", "update", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\bjust\b", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\bnow\b", "", cleaned, flags=re.IGNORECASE)
+    b_words, b_phrases = load_banned_tokens()
+    for ph in b_phrases:
+        if len(ph) >= 4:
+            cleaned = re.sub(rf"\b{re.escape(ph)}\b", "", cleaned, flags=re.IGNORECASE)
+    for bw in b_words:
+        if len(bw) >= 3:
+            cleaned = re.sub(rf"\b{re.escape(bw)}\b", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+([,.;?!])", r"\1", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if not cleaned:
         return ""
@@ -101,13 +109,7 @@ def _clean_complete_sentence(text: str, max_chars: int = 200) -> str:
 
 def fetch_openittenders_candidates(posted_keys: set[str], content_type: str = "auto") -> list[CandidateItem]:
     now = datetime.now(timezone.utc)
-    url = f"{SNAPSHOT_URL}?v={int(now.timestamp())}"
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    data = fetch_json_resilient(SNAPSHOT_URL, timeout_sec=25)
 
     tenders = [
         t for t in (data.get("tenders") or [])

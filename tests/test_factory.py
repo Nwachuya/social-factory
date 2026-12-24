@@ -341,6 +341,18 @@ class TestSocialFactoryCore(unittest.TestCase):
         chunks = build_karaoke_chunks(words, chunk_size=4)
         self.assertEqual(len(chunks), 2)
 
+    def test_resilient_http_client_falls_back_on_cloudflare_403(self) -> None:
+        import urllib.error
+        from unittest.mock import MagicMock, patch
+        from core.http_client import fetch_json_resilient
+
+        err_403 = urllib.error.HTTPError("https://openittenders.com/api/public/active-snapshot", 403, "Forbidden", None, None)
+        fake_proc = MagicMock(stdout='{"ok": true, "tenders": []}', returncode=0)
+        with patch("urllib.request.urlopen", side_effect=err_403), patch("subprocess.run", return_value=fake_proc) as mock_curl:
+            data = fetch_json_resilient("https://openittenders.com/api/public/active-snapshot")
+            self.assertEqual(data, {"ok": True, "tenders": []})
+            mock_curl.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
