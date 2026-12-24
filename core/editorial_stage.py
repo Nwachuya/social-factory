@@ -30,7 +30,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from core.speech import DEFAULT_VOICE, DEFAULT_VOICE_PITCH, normalize_for_speech
+from core.speech import DEFAULT_VOICE, DEFAULT_VOICE_PITCH, DEFAULT_VOICE_RATE, normalize_for_speech
 from projects.base import BrandVisuals
 
 VIDEO_WIDTH = 1080
@@ -126,9 +126,16 @@ async def _synth_single_take_with_scene_timings(
         word_cnt = len(re.findall(r"[A-Za-z0-9']+", sp))
         spoken_segments.append((key, sp, max(1, word_cnt)))
 
-    full_spoken = " ".join(sp for _, sp, _ in spoken_segments)
+    # Join scenes with explicit paragraph breaks (`\n\n`) so neural TTS takes a natural human breath between scenes
+    full_spoken = "\n\n".join(sp for _, sp, _ in spoken_segments)
     raw_mp3 = tmp_dir / "single_take_raw.mp3"
-    comm = edge_tts.Communicate(full_spoken, voice, rate="-3%", pitch=DEFAULT_VOICE_PITCH, boundary="WordBoundary")
+    comm = edge_tts.Communicate(
+        full_spoken,
+        voice,
+        rate=DEFAULT_VOICE_RATE,
+        pitch=DEFAULT_VOICE_PITCH,
+        boundary="WordBoundary",
+    )
     all_words: list[dict[str, Any]] = []
     pre_roll = 0.06  # 60ms pre-roll prevents opening-syllable clipping
 

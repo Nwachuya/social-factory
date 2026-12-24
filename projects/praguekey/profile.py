@@ -51,13 +51,14 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
         "slug": "tool-move-in-cost",
         "title": "Prague Move-In Cash & Deposit Limit Calculator",
         "url": f"{SITE_ORIGIN}/tools/move-in-cost/",
-        "summary": "Check your exact day-one Prague signing cash, statutory three-month deposit ceiling, and zero-fee savings before wiring a crown.",
+        "summary": "Check your exact day-one Prague signing cash, statutory three-month deposit ceiling, and zero-fee savings.",
         "voiceover": (
-            "Before wiring a deposit on a Prague flat, check your exact day-one signing cash in ten seconds. "
-            "On Prague Key dot com, open the free Move-In Cost Calculator, enter the monthly rent and building utilities, "
-            "and switch between direct-owner and agency listings. "
-            "It flags deposits above the statutory three-month Czech limit and calculates your full upfront total in crowns and euros. "
-            "Visit Prague Key dot com and check the link in bio to run your own flat numbers."
+            "When you rent a flat in Prague, you can check your exact day-one signing cash on Prague Key dot com.\n\n"
+            "Open the free Move-In Cost Calculator, enter the monthly rent and building utilities, "
+            "and switch between direct-owner and agency listings.\n\n"
+            "You see whether the requested deposit exceeds Czechia's three-month statutory ceiling, "
+            "along with your upfront total in crowns and euros.\n\n"
+            "Visit Prague Key dot com, or use the link in bio, to run your own flat numbers."
         ),
         "actions": [
             {"selector": "#rent-input", "value": "26500", "pause_sec": 1.6},
@@ -70,10 +71,10 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
         "url": f"{SITE_ORIGIN}/tools/zivno-vs-employee/",
         "summary": "Compare net monthly Czech crowns in your pocket on a full-time HPP contract versus a Czech Zivno trade license.",
         "voiceover": (
-            "Comparing a full-time job offer in Prague against a freelance contractor rate can trick you if you ignore Czech social and health deposits. "
-            "On Prague Key dot com, open the free Zivno versus Employee Calculator and type in your gross monthly offer. "
-            "You see your exact net monthly take-home pay side by side under current Czech tax bands. "
-            "Visit Prague Key dot com and check the link in bio to compare your offer."
+            "When you compare a full-time Prague job offer against a contractor rate, Czech social and health deposits shift your take-home pay.\n\n"
+            "On Prague Key dot com, open the free Zivno versus Employee Calculator, and enter your gross monthly offer.\n\n"
+            "You see your exact net monthly take-home pay side by side under current Czech tax bands.\n\n"
+            "Visit Prague Key dot com, or use the link in bio, to compare your offer."
         ),
         "actions": [
             {"selector": "input[type='number']", "value": "95000", "pause_sec": 1.8},
@@ -85,10 +86,10 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
         "url": f"{SITE_ORIGIN}/tools/deposit-return-checker/",
         "summary": "Check what your Prague landlord can and cannot deduct from your deposit at move-out under the Czech Civil Code.",
         "voiceover": (
-            "Moving out of a Prague flat and worried about unfair deposit deductions. "
-            "On Prague Key dot com, open the free Deposit Return Checker to check normal wear-and-tear rules, utility settlement deadlines, "
-            "and statutory deposit interest rights in plain English. "
-            "Visit Prague Key dot com and check the link in bio before your key handover."
+            "When you prepare to hand back the keys on a Prague flat, you can check your deposit return rights on Prague Key dot com.\n\n"
+            "Open the free Deposit Return Checker to review normal wear-and-tear rules, utility settlement deadlines, "
+            "and statutory deposit interest under Czech law.\n\n"
+            "Visit Prague Key dot com, or use the link in bio, to check your lease terms."
         ),
         "actions": [
             {"selector": "input[type='number']", "value": "50000", "pause_sec": 1.8},
@@ -100,9 +101,9 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
         "url": f"{SITE_ORIGIN}/tools/rent-increase-checker/",
         "summary": "Verify whether a proposed Prague rent hike stays within the Czech Civil Code three-year twenty-percent cap.",
         "voiceover": (
-            "If your Prague landlord sends a rent increase notice, check whether the jump follows the Czech Civil Code cap before signing an amendment. "
-            "On Prague Key dot com, enter your current rent and the proposed new rent in the free Rent Increase Checker to see the statutory limit immediately. "
-            "Visit Prague Key dot com and check the link in bio to verify your lease."
+            "When a Prague landlord sends a rent increase notice, you can verify whether the increase stays within the Czech Civil Code cap.\n\n"
+            "On Prague Key dot com, enter your current rent and the proposed rent in the free Rent Increase Checker to see the statutory ceiling.\n\n"
+            "Visit Prague Key dot com, or use the link in bio, to verify your lease."
         ),
         "actions": [
             {"selector": "input[type='number']", "value": "24000", "pause_sec": 1.8},
@@ -356,24 +357,27 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                 else:
                     rkey = f"flats-roundup-{now.strftime('%Y-%m-%d')}-{now.hour // 6}"
                     if rkey not in posted_keys and len(unposted) >= 3:
-                        top3 = sorted(
+                        sorted_fl = sorted(
                             unposted,
                             key=lambda x: int(x.get("rent_czk") or 999999) + int(x.get("utilities_czk") or 0) + int(x.get("energy_separate_czk") or 0),
-                        )[:3]
-                        out.append(
-                            CandidateItem(
-                                item_key=rkey,
-                                slug=rkey,
-                                title="Top 3 Zero-Agency-Fee Flats Open in Prague",
-                                url=f"{SITE_ORIGIN}/flats/",
-                                content_type="flats",
-                                video_format="editorial_broll_roundup",
-                                kind="roundup",
-                                delivery_urgency="scheduled_queue",
-                                valid_until=(now + timedelta(days=10)).strftime("%Y-%m-%dT23:59:00Z"),
-                                meta={"flats": top3},
-                            )
                         )
+                        slices = [sorted_fl[:3]] + ([sorted_fl[3:6]] if len(sorted_fl) >= 6 else ([sorted_fl[1:4]] if len(sorted_fl) >= 4 else []))
+                        for s_idx, top3 in enumerate(slices):
+                            sfx = "" if s_idx == 0 else "-alt"
+                            out.append(
+                                CandidateItem(
+                                    item_key=rkey,
+                                    slug=f"{rkey}{sfx}",
+                                    title="Top 3 Zero-Agency-Fee Flats Open in Prague",
+                                    url=f"{SITE_ORIGIN}/flats/",
+                                    content_type="flats",
+                                    video_format="editorial_broll_roundup",
+                                    kind="roundup",
+                                    delivery_urgency="scheduled_queue",
+                                    valid_until=(now + timedelta(days=10)).strftime("%Y-%m-%dT23:59:00Z"),
+                                    meta={"flats": top3},
+                                )
+                            )
 
             elif slot_kind in ("jobs", "jobs_roundup"):
                 jdata = _http_json("/api/jobs-active")
@@ -494,9 +498,9 @@ def _build_pk_captions(
     linkedin_body: str,
     telegram_body: str,
 ) -> tuple[str, dict[str, str]]:
-    l1 = truncate_word_boundary(_strip_source_prefix(headline), 108)
-    l2 = truncate_word_boundary(_strip_source_prefix(line2), 82)
-    l3 = truncate_word_boundary(_strip_source_prefix(line3_short), 78)
+    l1 = truncate_word_boundary(_strip_source_prefix(headline), 86)
+    l2 = truncate_word_boundary(_strip_source_prefix(line2), 124)
+    l3 = truncate_word_boundary(_strip_source_prefix(line3_short), 66)
     unified = f"{l1}\n{l2}\n{l3}"
     x_cap = f"{truncate_word_boundary(f'{l1} · {l2}', 215)}\n{url}"
     return unified, {
@@ -528,29 +532,33 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         title_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} Flat in Prague {p_num}"))
 
         # NOTE: _spoken_layout("2+kk") already ends in "flat"/"studio" — never append "flat" a second time!
-        price_basis_spoken = "per month all-in" if util > 0 else "per month base rent"
         price_basis_label = "All-In" if util > 0 else "Base Rent"
-        s1 = (
-            f"A zero-commission {_spoken_layout(layout)} opened in {loc_spoken} "
-            f"at {_czk_words(all_in)} {price_basis_spoken}."
-        )
+        loc_clause = f"in {area_spoken}, Prague {int_to_words(p_num)}" if area_spoken else f"in Prague {int_to_words(p_num)}"
         if util > 0:
+            s1 = (
+                f"A zero-commission {_spoken_layout(layout)} is open for rent {loc_clause}. "
+                f"The monthly total comes to {_czk_words(all_in)}, all-in."
+            )
             s2 = (
-                f"Monthly base rent is {_czk_words(rent)}, building services and utilities are {_czk_words(util)}, "
-                f"and the refundable security deposit is {_czk_words(dep)}."
+                f"Base rent is {_czk_words(rent)}, building utilities add {int_to_words(util)} crowns, "
+                f"and the refundable deposit is {_czk_words(dep)}."
             )
         else:
-            s2 = (
-                f"Monthly base rent is {_czk_words(rent)} with metered utilities billed separately, "
-                f"and the refundable security deposit is {_czk_words(dep)}."
+            s1 = (
+                f"A zero-commission {_spoken_layout(layout)} is open for rent {loc_clause}. "
+                f"Monthly base rent is {_czk_words(rent)}, with utilities billed separately."
             )
-        furn_txt = "furnished" if fl.get("furnished") in (1, True, "furnished", "yes") else "unfurnished"
-        sqm_txt = f"{int_to_words(sqm)}-square-meter " if sqm > 0 else ""
+            s2 = (
+                f"You pay zero agency fee to the owner, metered utilities are settled separately, "
+                f"and the refundable deposit is {_czk_words(dep)}."
+            )
+        furn_txt = "comes furnished" if fl.get("furnished") in (1, True, "furnished", "yes") else "comes unfurnished"
+        sqm_clause = f"covers {int_to_words(sqm)} square meters, " if sqm > 0 else ""
         s3 = (
-            f"This {sqm_txt}{furn_txt} listing includes an English lease breakdown and a ready-to-copy polite Czech viewing message for the owner."
+            f"The apartment {sqm_clause}{furn_txt}, and you get an English lease summary with a polite Czech message ready for the owner."
         )
         s4 = (
-            "Visit Prague Key dot com and turn on instant flat alerts on Telegram or Web Push so you message direct owners first."
+            "Visit Prague Key dot com to read the full breakdown, and turn on flat alerts on Telegram or Web Push."
         )
 
         segments = [("hook", s1), ("breakdown", s2), ("signals", s3), ("cta", s4)]
@@ -621,7 +629,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             "slug": item.slug,
             "title": title_clean,
             "url": item.url,
-            "voiceover_script": " ".join(s for _, s in segments),
+            "voiceover_script": "\n\n".join(s for _, s in segments),
             "caption": unified,
             "captions": caps,
             "stage_spec": stage_spec,
@@ -642,12 +650,14 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         sal_disp = f"{_czk_disp(s_max or s_min)}/mo" if has_sal else "English Team"
         sal_spoken = f"paying up to {_czk_words(s_max or s_min)} per month" if has_sal else "for English speakers with no Czech required"
 
-        s1 = f"{company} in Prague {int_to_words(p_num)} is hiring a {role}, {sal_spoken}."
-        s2 = f"The position runs on a {contract} setup {_spoken_work_mode(work_mode)}, and everyday workplace communication runs in English."
+        role_spoken = role.split(",")[0].strip() or role
+        sal_sentence = f"Pay goes up to {_czk_words(s_max or s_min)} a month." if has_sal else "Everyday work runs in English, with no Czech required."
+        s1 = f"{company}, in Prague {int_to_words(p_num)}, is hiring a {role_spoken}. {sal_sentence}"
+        s2 = f"This is a {contract} role, {_spoken_work_mode(work_mode)}, and workplace communication runs in English."
         visa_raw = str(jb.get("visa_sponsorship") or "").lower()
-        visa_line = "Visa and EU Blue Card support is noted on the listing." if "blue" in visa_raw or "visa" in visa_raw or "employee" in visa_raw else "Check the listing for full contract and application steps."
-        s3 = f"{_clean_en_sentence(str(jb.get('summary_en') or ''), 145)} {visa_line}".strip()
-        s4 = "Visit Prague Key dot com to open the direct application link and turn on English Prague job alerts."
+        visa_line = "Visa and E U Blue Card support are noted on the listing." if "blue" in visa_raw or "visa" in visa_raw or "employee" in visa_raw else "Full contract details and application steps are on the listing."
+        s3 = f"{_clean_en_sentence(str(jb.get('summary_en') or ''), 135)} {visa_line}".strip()
+        s4 = "Visit Prague Key dot com to open the direct employer application, and turn on English job alerts."
 
         segments = [("hook", s1), ("breakdown", s2), ("signals", s3), ("cta", s4)]
         unified, caps = _build_pk_captions(
@@ -698,7 +708,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             "slug": item.slug,
             "title": f"{role} at {company}",
             "url": item.url,
-            "voiceover_script": " ".join(s for _, s in segments),
+            "voiceover_script": "\n\n".join(s for _, s in segments),
             "caption": unified,
             "captions": caps,
             "stage_spec": stage_spec,
@@ -739,7 +749,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
     if ctype == "lunch":
         places = item.meta["places"]
         menu_date = item.meta["menu_date"]
-        segments.append(("cover", "Here are three Prague daily lunch menus translated into plain English."))
+        segments.append(("cover", "Here are three Prague daily lunch specials, translated into plain English."))
         for idx, pl in enumerate(places[:3], 1):
             main_dish = pl["_parsed_mains"][0]
             dish_en = _clean_spoken_dish(str(main_dish.get("name_en") or "Daily Czech lunch special"))
@@ -750,7 +760,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             segments.append(
                 (
                     f"item_{idx}",
-                    f"Number {ordinals[idx - 1]}: {v_name} in Prague {int_to_words(d_id)}, serving {dish_en} for {_czk_words(price)}.",
+                    f"Number {ordinals[idx - 1]}. {v_name}, in Prague {int_to_words(d_id)}, is serving {dish_en}, for {_czk_words(price)}.",
                 )
             )
             cards.append(
@@ -759,51 +769,51 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                     "badge": f"PRAGUE {d_id}",
                     "eyebrow": v_name,
                     "title": truncate_word_boundary(dish_en, 76),
-                    "teaser_left": v_name,
+                    "teaser_left": truncate_word_boundary(v_name, 22),
                     "teaser_right": _czk_disp(price),
                     "metrics": [("MAIN PRICE", _czk_disp(price)), ("DISTRICT", f"Prague {d_id}")],
-                    "summary": f"Soup: {truncate_word_boundary(soup_en, 95)}" if soup_en else "Translated daily at 10:30 AM with EU allergen tags.",
+                    "summary": f"Soup: {truncate_word_boundary(soup_en, 95)}" if soup_en else "Translated into English with EU allergen tags.",
                 }
             )
-        segments.append(("cta", "Visit Prague Key dot com before lunch to see the full English menu board across all twenty-two districts."))
-        headline = "Top 3 Daily English Lunch Specials in Prague"
+        segments.append(("cta", "Visit Prague Key dot com to browse the full English lunch board across all twenty-two Prague districts."))
+        headline = "Top 3 English Lunch Specials in Prague"
         top_tag = "DAILY LUNCH · PRAGUE"
-        cover_sub = f"Fresh Czech polední menu picks in English ({menu_date})."
-        cta_btn = "Open today's lunch board"
+        cover_sub = f"Czech polední menu picks in English ({menu_date})."
+        cta_btn = "Open English lunch board"
         pexels_q = ("restaurant lunch plate", "European cafe lunch")
 
     elif ctype == "events":
         events = item.meta["events"]
         today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        segments.append(("cover", "Here are three English-friendly events happening in Prague this week."))
+        segments.append(("cover", "Here are three English-friendly events taking place in Prague."))
         for idx, ev in enumerate(events[:3], 1):
             ev_title = _strip_source_prefix(str(ev.get("title") or "Prague Event").strip())
             venue = _strip_source_prefix(str(ev.get("venue_name") or "Prague Venue").strip())
             p_num = _district_num(ev, 1)
             price_val = int(ev.get("price_czk") or 0)
             price_disp = "Free Entry" if price_val <= 0 else _czk_disp(price_val)
-            price_spoken = "with free entry" if price_val <= 0 else f"with tickets at {_czk_words(price_val)}"
+            price_sentence = "Entry is free" if price_val <= 0 else f"Tickets are {_czk_words(price_val)}"
             start_day = str(ev.get("starts_at") or "")[:10]
             end_day = str(ev.get("ends_at") or start_day)[:10]
             if start_day and start_day < today_iso and end_day >= today_iso:
-                date_clause = f" running through {iso_date_to_words(end_day)}."
+                date_clause = f", running through {iso_date_to_words(end_day)}."
                 date_card = f"Through {end_day}"
             elif start_day:
-                date_clause = f" on {iso_date_to_words(start_day)}."
+                date_clause = f", on {iso_date_to_words(start_day)}."
                 date_card = start_day
             else:
                 date_clause = "."
-                date_card = "This week"
+                date_card = "Upcoming"
             if venue.lower().startswith("prague ") or venue.lower() == f"praha {p_num}":
-                where_spoken = f"in Prague {int_to_words(p_num)}"
+                where_spoken = f", in Prague {int_to_words(p_num)}."
                 eyebrow_txt = f"Prague {p_num}"
             else:
-                where_spoken = f"at {venue} in Prague {int_to_words(p_num)}"
+                where_spoken = f", at {venue}, in Prague {int_to_words(p_num)}."
                 eyebrow_txt = f"{venue} · Prague {p_num}"
             segments.append(
                 (
                     f"item_{idx}",
-                    f"Number {ordinals[idx - 1]}: {ev_title} {where_spoken}, {price_spoken}{date_clause}",
+                    f"Number {ordinals[idx - 1]}. {ev_title}{where_spoken} {price_sentence}{date_clause}",
                 )
             )
             cards.append(
@@ -812,44 +822,51 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                     "badge": price_disp.upper(),
                     "eyebrow": eyebrow_txt,
                     "title": truncate_word_boundary(ev_title, 76),
-                    "teaser_left": truncate_word_boundary(ev_title, 28),
+                    "teaser_left": truncate_word_boundary(ev_title, 22),
                     "teaser_right": price_disp,
                     "metrics": [("ENTRY", price_disp), ("DATE", date_card)],
                     "summary": _clean_en_sentence(str(ev.get("summary_en") or ""), 135),
                 }
             )
-        segments.append(("cta", "Visit Prague Key dot com to see every upcoming English-friendly event across Prague."))
-        headline = "3 English-Friendly Events in Prague This Week"
+        segments.append(("cta", "Visit Prague Key dot com to see upcoming English-friendly events across Prague."))
+        headline = "3 English-Friendly Events in Prague"
         top_tag = "PRAGUE EVENTS"
-        cover_sub = "Markets, live music, and community picks for English speakers."
-        cta_btn = "See all Prague events"
+        cover_sub = "Markets, live music, and local picks for English speakers."
+        cta_btn = "See Prague events"
         pexels_q = PRAGUE_PEXELS
 
     elif ctype == "jobs":
         jobs = item.meta["jobs"]
-        segments.append(("cover", "Here are three Prague employers hiring in English this week with no Czech required."))
+        segments.append(("cover", "Here are three Prague employers hiring in English, with no Czech required."))
         for idx, jb in enumerate(jobs[:3], 1):
             role = _strip_source_prefix(str(jb.get("title") or "English Role").strip())
+            role_spoken = role.split(",")[0].strip() or role
             comp = _strip_source_prefix(str(jb.get("company_name") or "Prague Company").strip())
             p_num = _district_num(jb, 1)
             s_max = int(jb.get("salary_max_czk") or jb.get("salary_min_czk") or 0)
             sal_disp = f"Up to {_czk_disp(s_max)}" if s_max > 0 else "No Czech Needed"
-            sal_spoken = f", paying up to {_czk_words(s_max)} per month" if s_max > 0 else ""
-            segments.append((f"item_{idx}", f"Number {ordinals[idx - 1]}: {role} at {comp} in Prague {int_to_words(p_num)}{sal_spoken}."))
+            sal_spoken = f" Pay goes up to {_czk_words(s_max)} a month." if s_max > 0 else ""
+            at_comp = "" if comp.lower()[:18] in role_spoken.lower() else f" at {comp}"
+            segments.append(
+                (
+                    f"item_{idx}",
+                    f"Number {ordinals[idx - 1]}. {role_spoken}{at_comp}, in Prague {int_to_words(p_num)}.{sal_spoken}",
+                )
+            )
             cards.append(
                 {
                     "rank": f"0{idx}",
                     "badge": f"PRAGUE {p_num}",
                     "eyebrow": comp,
                     "title": truncate_word_boundary(role, 74),
-                    "teaser_left": comp,
+                    "teaser_left": truncate_word_boundary(comp, 20),
                     "teaser_right": sal_disp,
                     "metrics": [("COMPENSATION", sal_disp), ("MODE", str(jb.get("work_mode") or "Prague"))],
                     "summary": _clean_en_sentence(str(jb.get("summary_en") or ""), 135),
                 }
             )
-        segments.append(("cta", "Visit Prague Key dot com to open direct employer links and turn on English job alerts."))
-        headline = "Top 3 English Jobs Hiring in Prague (No Czech Needed)"
+        segments.append(("cta", "Visit Prague Key dot com to open direct employer links, and turn on English job alerts."))
+        headline = "Top 3 English Jobs Hiring in Prague"
         top_tag = "PRAGUE ENGLISH JOBS"
         cover_sub = "Verified Prague roles where everyday work runs in English."
         cta_btn = "Browse English jobs"
@@ -862,18 +879,18 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             rent = int(fl.get("rent_czk") or 0)
             util = int(fl.get("utilities_czk") or 0) + int(fl.get("energy_separate_czk") or 0)
             all_in = rent + util
-            basis_spoken = "per month all-in" if util > 0 else "per month base rent"
+            basis_spoken = "a month, all-in" if util > 0 else "a month, base rent"
             basis_metric = "ALL-IN MONTHLY" if util > 0 else "BASE MONTHLY"
             p_num = _district_num(fl, 2)
             d_name = str(fl.get("district_name") or f"Prague {p_num}").strip()
             area_spoken = _primary_area_spoken(d_name, p_num)
-            loc_spoken = f"Prague {int_to_words(p_num)}, {area_spoken}" if area_spoken else f"Prague {int_to_words(p_num)}"
+            loc_spoken = f"in {area_spoken}, Prague {int_to_words(p_num)}," if area_spoken else f"in Prague {int_to_words(p_num)},"
             layout = str(fl.get("layout") or "2+kk").strip()
             t_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} in {d_name}").strip())
             segments.append(
                 (
                     f"item_{idx}",
-                    f"Number {ordinals[idx - 1]}: a {_spoken_layout(layout)} in {loc_spoken} at {_czk_words(all_in)} {basis_spoken}.",
+                    f"Number {ordinals[idx - 1]}. A {_spoken_layout(layout)} {loc_spoken} at {_czk_words(all_in)} {basis_spoken}.",
                 )
             )
             cards.append(
@@ -882,13 +899,13 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                     "badge": "0 CZK FEE",
                     "eyebrow": f"Prague {p_num} · {d_name}",
                     "title": truncate_word_boundary(t_clean, 74),
-                    "teaser_left": f"Prague {p_num} · {layout.upper()}",
+                    "teaser_left": f"P{p_num} {layout.upper()}",
                     "teaser_right": f"{_czk_disp(all_in)}/mo",
                     "metrics": [(basis_metric, f"{_czk_disp(all_in)}/mo"), ("AGENCY FEE", "0 CZK")],
                     "summary": _clean_en_sentence(str(fl.get("summary_en") or ""), 135),
                 }
             )
-        segments.append(("cta", "Visit Prague Key dot com and turn on instant flat alerts on Telegram or Web Push."))
+        segments.append(("cta", "Visit Prague Key dot com to message direct owners in Czech, and turn on flat alerts on Telegram or Web Push."))
         headline = "Top 3 Zero-Agency-Fee Flats Open in Prague"
         top_tag = "0 CZK FEE FLATS"
         cover_sub = "Direct-owner Prague rentals with itemized utilities and Czech owner replies."
@@ -929,7 +946,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         "slug": item.slug,
         "title": headline,
         "url": item.url,
-        "voiceover_script": " ".join(s for _, s in segments),
+        "voiceover_script": "\n\n".join(s for _, s in segments),
         "caption": unified,
         "captions": caps,
         "stage_spec": stage_spec,

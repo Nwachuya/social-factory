@@ -275,18 +275,20 @@ def main(argv: list[str] | None = None) -> int:
     p_ch = sub.add_parser("ensure-channel", help="Resolve or auto-create a project's dedicated Slack channel")
     p_ch.add_argument("--project", required=True)
 
-    p_run = sub.add_parser("run", help="Produce, QA, and deliver 1 reel to a project's dedicated Slack channel")
+    p_run = sub.add_parser("run", help="Produce, QA, and deliver 1+ reels to a project's dedicated Slack channel")
     p_run.add_argument("--project", required=True, help="Registered project_id (e.g. openittenders, praguekey)")
-    p_run.add_argument("--content-type", default="auto", help="auto, flats, jobs, lunch, events, tools, tenders, roundup")
+    p_run.add_argument("--content-type", default="auto", help="auto, flats, jobs, lunch, events, tools, tenders, roundup (or comma-separated list)")
     p_run.add_argument("--slug", default="", help="Optional specific item slug")
     p_run.add_argument("--theme", default="auto", choices=("auto", "light", "dark"))
     p_run.add_argument("--dry-run", action="store_true")
     p_run.add_argument("--skip-video", action="store_true")
+    p_run.add_argument("--strict-exit", action="store_true", help="Exit 1 on QA rejection (default 0 so handled QA alerts do not trigger CI crash emails)")
 
     p_next = sub.add_parser("run-next", help="Round-robin pick the next enabled project and run 1 reel")
     p_next.add_argument("--theme", default="auto", choices=("auto", "light", "dark"))
     p_next.add_argument("--dry-run", action="store_true")
     p_next.add_argument("--skip-video", action="store_true")
+    p_next.add_argument("--strict-exit", action="store_true")
 
     args = parser.parse_args(argv)
 
@@ -332,16 +334,42 @@ def main(argv: list[str] | None = None) -> int:
         profile = get_profile(next_id)
         ctype = "auto"
 
-    result = run_project_pipeline(
-        profile,
-        content_type=ctype,
-        target_slug=getattr(args, "slug", ""),
-        theme=args.theme,
-        dry_run=args.dry_run,
-        skip_video=args.skip_video,
-    )
-    print(json.dumps(result, indent=2, ensure_ascii=False))
-    return 0 if result.get("ok") else 1
+    ctypes = [c.strip() for c in ctype.split(",") if c.strip()] or ["auto"]
+    if len(ctypes) == 1:
+        result = run_project_pipeline(
+            profile,
+            content_type=ctypes[0],
+            target_slug=getattr(args, "slug", ""),
+            theme=args.theme,
+            dry_run=args.dry_run,
+            skip_video=args.skip_video,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        if getattr(args, "strict_exit", False) and not result.get("ok"):
+            return 1
+        return 0
+
+    batch_results = []
+    for single_ct in ctypes:
+        res = run_project_pipeline(
+            profile,
+            content_type=single_ct,
+            target_slug=getattr(args, "slug", ""),
+            theme=args.theme,
+            dry_run=args.dry_run,
+            skip_video=args.skip_video,
+        )
+        batch_results.append(res)
+    summary_out = {
+        "ok": all(r.get("ok") for r in batch_results),
+        "approved_count": sum(1 for r in batch_results if r.get("ok")),
+        "total_count": len(batch_results),
+        "results": batch_results,
+    }
+    print(json.dumps(summary_out, indent=2, ensure_ascii=False))
+    if getattr(args, "strict_exit", False) and not summary_out["ok"]:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

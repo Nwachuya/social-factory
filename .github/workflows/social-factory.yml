@@ -10,7 +10,7 @@ on:
         required: false
         default: ""
       content_type:
-        description: "Optional content_type (auto, flats, jobs, lunch, events, tools, tenders, roundup)"
+        description: "Optional content_type (auto, flats, flats_roundup, jobs, jobs_roundup, lunch, events, tools, tenders, roundup — or comma-separated list)"
         required: false
         default: "auto"
       slug:

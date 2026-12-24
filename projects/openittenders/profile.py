@@ -186,12 +186,12 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
             amt = float(b_obj.get("amount") or 0) if b_obj.get("amount") else 0.0
             curr = str(b_obj.get("currency") or "EUR").upper()
             b_disp = f"{curr} {int(round(amt)):,}" if amt > 0 else "Active Bid"
-            b_spoken = f"{amount_currency_to_words(amt, curr)} for " if amt > 0 else "an open contract for "
+            b_spoken = f"valued at {amount_currency_to_words(amt, curr)}." if amt > 0 else "open for agency proposals."
             dl = str(t.get("deadline_at") or "")[:10]
-            dl_spoken = f", closing {iso_date_to_words(dl)}" if dl else ""
+            dl_spoken = f" Submissions close on {iso_date_to_words(dl)}." if dl else ""
             days = t.get("days_remaining")
             badge = f"{int(days)} DAYS LEFT" if isinstance(days, (int, float)) and days > 0 else "OPEN BID"
-            segments.append((f"item_{idx}", f"Number {ordinals[idx - 1]}: {buyer}, {b_spoken}{c_title}{dl_spoken}."))
+            segments.append((f"item_{idx}", f"Number {ordinals[idx - 1]}. {buyer} published {c_title}, {b_spoken}{dl_spoken}"))
             cards.append(
                 {
                     "rank": f"0{idx}",
@@ -207,7 +207,7 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(("cta", closer))
         headline = f"Top 3 {m_label} Public IT Contracts Open for Bids"
         teaser_line = " · ".join(f"{c['teaser_left']} ({c['teaser_right']})" for c in cards)
-        unified = f"{truncate_word_boundary(headline, 108)}\n{truncate_word_boundary(teaser_line, 88)}\nFull briefs at openittenders.com (link in bio)"
+        unified = f"{truncate_word_boundary(headline, 86)}\n{truncate_word_boundary(teaser_line, 124)}\nFull briefs at openittenders.com (link in bio)"
         stage_spec = {
             "top_tag": f"{m_label.upper()} ROUNDUP",
             "cover_kicker": f"{m_label.upper()} PUBLIC IT TENDERS",
@@ -232,7 +232,7 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
             "slug": item.slug,
             "title": headline,
             "url": item.url,
-            "voiceover_script": " ".join(s for _, s in segments),
+            "voiceover_script": "\n\n".join(s for _, s in segments),
             "caption": unified,
             "captions": {
                 "youtube_title": truncate_word_boundary(headline, 95),
@@ -277,9 +277,9 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
     cat_tags = [str(c).replace("-", " ").title() for c in ((t.get("taxonomy") or {}).get("categories") or [])[:3] if c]
 
     s1 = (
-        f"{buyer} in {spoken_market} has opened a {spoken_budget} technology contract for {clean_title}."
+        f"{buyer}, in {spoken_market}, has opened a {spoken_budget} technology contract for {clean_title}."
         if spoken_budget
-        else f"{buyer} in {spoken_market} has opened a public technology contract for {clean_title}."
+        else f"{buyer}, in {spoken_market}, has opened a public technology contract for {clean_title}."
     )
     s2 = first_deliv or summary_sent or f"The buyer is accepting agency proposals for {clean_title}."
     s3_parts = []

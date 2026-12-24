@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 DEFAULT_VOICE = "en-US-AvaMultilingualNeural"
-DEFAULT_VOICE_RATE = "-4%"
+DEFAULT_VOICE_RATE = "-12%"
 DEFAULT_VOICE_PITCH = "-2Hz"
 
 _ONES = [
@@ -100,22 +100,40 @@ def iso_date_to_words(date_str: str) -> str:
 
 
 def truncate_word_boundary(text: str, max_chars: int) -> str:
-    """Truncate text cleanly on a word boundary (never mid-word and zero '...' ellipses)."""
+    """Truncate text cleanly on a word boundary (never mid-word, zero '...' ellipses, and zero dangling prepositions/conjunctions)."""
     s = re.sub(r"\s+", " ", (text or "").strip())
     if len(s) <= max_chars:
         return s
     cut = s[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;:-·'\"")
+    while cut:
+        parts = cut.rsplit(" ", 1)
+        if len(parts) == 2 and parts[1].lower() in ("of", "and", "the", "in", "at", "for", "to", "with", "on", "a", "an"):
+            cut = parts[0].rstrip(" ,;:-·'\"")
+        else:
+            break
     return cut or s[:max_chars]
 
 
 def normalize_for_speech(text: str, domain_pronunciations: dict[str, str] | None = None) -> str:
-    """Apply domain pronunciation replacements and expand TTS-unfriendly symbols (& -> and)."""
-    out = (text or "").replace("_", " ").replace("&amp;", " and ").replace("&", " and ")
+    """Apply domain pronunciations, preserve paragraph breath breaks (`\\n\\n`), and enforce clean punctuation spacing."""
+    out = (text or "").replace("\r\n", "\n").replace("_", " ").replace("&amp;", " and ").replace("&", " and ")
     for raw_dom, spoken_dom in (domain_pronunciations or {}).items():
         if raw_dom and spoken_dom:
             out = re.sub(re.escape(raw_dom), spoken_dom, out, flags=re.IGNORECASE)
-    out = re.sub(r"\s+", " ", out).strip()
-    return out
+    # Expand abbreviations that neural TTS rushes or reads awkwardly
+    out = re.sub(r"\bSt\.\s+", "Saint ", out)
+    out = re.sub(r"\bThe PUB\b", "The Pub", out)
+    out = re.sub(r"\bAI\b", "A I", out)
+    out = re.sub(r"\bEU\b", "E U", out)
+    out = re.sub(r"\bCAS\b", "Czech Academy of Sciences", out)
+    # Ensure clean spacing after commas, semicolons, colons, and sentence periods so TTS pauses naturally
+    out = re.sub(r":\s*", ". ", out)
+    out = re.sub(r"([,;])(?=[A-Za-z0-9])", r"\1 ", out)
+    out = re.sub(r"\.(?=[A-Z])", ". ", out)
+    # Normalize spaces within paragraphs while preserving `\n\n` paragraph breath breaks
+    paragraphs = [re.sub(r"[ \t]+", " ", p).strip() for p in re.split(r"\n\s*\n", out)]
+    paragraphs = [re.sub(r"\s+([,.;?!])", r"\1", p) for p in paragraphs if p]
+    return "\n\n".join(paragraphs)
 
 
 def measure_audio_duration(audio_path: Path, fallback_words: int = 75) -> float:
