@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "last_project": "openittenders",
+  "last_project": "praguekey",
   "posted": {
     "openittenders": {
       "uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e": {
@@ -49,6 +49,11 @@
         "url": "https://praguekey.com/events/",
         "kind": "events:editorial_broll_roundup",
         "posted_at": "2026-12-24T18:04:18.070470+00:00"
+      },
+      "tool:tool-move-in-cost": {
+        "url": "https://praguekey.com/tools/move-in-cost/",
+        "kind": "tools:interactive_tool_demo",
+        "posted_at": "2026-12-24T21:21:54.476600+00:00"
       }
     }
   }
