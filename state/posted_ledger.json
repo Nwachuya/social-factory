@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "last_project": "openittenders",
+  "last_project": "praguekey",
   "posted": {
     "openittenders": {
       "uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e": {
@@ -69,6 +69,11 @@
         "url": "https://praguekey.com/flats/realingo-24846600-senovazne-namesti-2-kk/",
         "kind": "flats:editorial_broll_4scene",
         "posted_at": "2026-12-24T22:46:26.923002+00:00"
+      },
+      "flats-roundup-2026-12-25-0": {
+        "url": "https://praguekey.com/flats/",
+        "kind": "flats:editorial_broll_roundup",
+        "posted_at": "2026-12-25T00:43:27.951193+00:00"
       }
     }
   }
