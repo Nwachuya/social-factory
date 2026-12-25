@@ -8,7 +8,7 @@ export async function tick(time, token, request = fetch) {
     "User-Agent": "social-factory-cron",
     "Content-Type": "application/json",
   };
-  const options = () => ({ headers, redirect: "error", signal: AbortSignal.timeout(15000) });
+  const options = () => ({ headers, redirect: "manual", signal: AbortSignal.timeout(15000) });
   const status = await request(`${workflow}/runs?branch=main&per_page=10`, options());
   if (!status.ok) throw new Error(`GitHub run check: ${status.status}`);
   const { workflow_runs: runs } = await status.json();
