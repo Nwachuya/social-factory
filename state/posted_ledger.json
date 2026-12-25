@@ -179,14 +179,28 @@
         "url": "https://praguekey.com/flats/",
         "kind": "flats:editorial_broll_roundup",
         "posted_at": "2026-12-25T07:36:49.191016+00:00"
+      },
+      "test:51751705275:events-roundup-2026-12-25": {
+        "url": "https://praguekey.com/events/",
+        "kind": "events:editorial_broll_roundup",
+        "posted_at": "2026-12-25T08:07:48.870107+00:00"
       }
     }
   },
   "praguekey_burnin_v1": {
-    "streak": [],
+    "streak": [
+      {
+        "type": "events",
+        "run": "51751705275",
+        "file": "F0D07673R41",
+        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D07673R41/praguekey_events-roundup-2026-12-25-alt-test-51751705275.mp4",
+        "source": "events-roundup-2026-12-25-alt",
+        "seconds": 96.69
+      }
+    ],
     "resets": 10,
-    "cursor": 6,
-    "last_run": "51749804782",
-    "status": "reset"
+    "cursor": 0,
+    "last_run": "51751705275",
+    "status": "verified"
   }
 }
