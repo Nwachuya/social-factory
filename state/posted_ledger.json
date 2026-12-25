@@ -169,14 +169,28 @@
         "url": "https://praguekey.com/flats/realingo-24846138-bartolomejska-2-kk/",
         "kind": "flats:editorial_broll_4scene",
         "posted_at": "2026-12-25T06:51:05.643754+00:00"
+      },
+      "test:51745881808:tool:tool-move-in-cost": {
+        "url": "https://praguekey.com/tools/move-in-cost/",
+        "kind": "tools:interactive_tool_demo",
+        "posted_at": "2026-12-25T07:20:21.167735+00:00"
       }
     }
   },
   "praguekey_burnin_v1": {
-    "streak": [],
+    "streak": [
+      {
+        "type": "tools",
+        "run": "51745881808",
+        "file": "F0D08PJQX0U",
+        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D08PJQX0U/praguekey_tool-move-in-cost-test-51745881808.mp4",
+        "source": "tool-move-in-cost",
+        "seconds": 92.18
+      }
+    ],
     "resets": 9,
-    "cursor": 3,
-    "last_run": "51743880617",
-    "status": "reset"
+    "cursor": 4,
+    "last_run": "51745881808",
+    "status": "verified"
   }
 }
