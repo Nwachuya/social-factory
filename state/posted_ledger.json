@@ -213,35 +213,10 @@
     }
   },
   "praguekey_burnin_v1": {
-    "streak": [
-      {
-        "type": "jobs",
-        "run": "51757582046",
-        "file": "F0D096V4CR2",
-        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D096V4CR2/praguekey_job-ats-apify-d7bb9504-494-apify-technologies-senior-bac-test-51757582046.mp4",
-        "source": "job-ats-apify-d7bb9504-494-apify-technologies-senior-bac",
-        "seconds": 103.84
-      },
-      {
-        "type": "tools",
-        "run": "51759465677",
-        "file": "F0D098NDF0U",
-        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D098NDF0U/praguekey_tool-move-in-cost-test-51759465677.mp4",
-        "source": "tool-move-in-cost",
-        "seconds": 92.18
-      },
-      {
-        "type": "flats_roundup",
-        "run": "51761430804",
-        "file": "F0CV48FAXB9",
-        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0CV48FAXB9/praguekey_flats-roundup-2026-12-25-1-test-51761430804.mp4",
-        "source": "flats-roundup-2026-12-25-1",
-        "seconds": 106.41
-      }
-    ],
-    "resets": 11,
-    "cursor": 5,
-    "last_run": "51761430804",
-    "status": "verified"
+    "streak": [],
+    "resets": 12,
+    "cursor": 6,
+    "last_run": "51763358304",
+    "status": "reset"
   }
 }
