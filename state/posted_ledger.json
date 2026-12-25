@@ -159,14 +159,28 @@
         "url": "https://praguekey.com/jobs/",
         "kind": "jobs:editorial_broll_roundup",
         "posted_at": "2026-12-25T06:06:26.140768+00:00"
+      },
+      "test:51740008003:lunch-roundup-2026-12-23": {
+        "url": "https://praguekey.com/lunch/",
+        "kind": "lunch:editorial_broll_roundup",
+        "posted_at": "2026-12-25T06:37:45.602856+00:00"
       }
     }
   },
   "praguekey_burnin_v1": {
-    "streak": [],
+    "streak": [
+      {
+        "type": "lunch",
+        "run": "51740008003",
+        "file": "F0D0Z815XT2",
+        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D0Z815XT2/praguekey_lunch-roundup-2026-12-23-test-51740008003.mp4",
+        "source": "lunch-roundup-2026-12-23",
+        "seconds": 127.1
+      }
+    ],
     "resets": 8,
-    "cursor": 0,
-    "last_run": "51738043194",
-    "status": "reset"
+    "cursor": 1,
+    "last_run": "51740008003",
+    "status": "verified"
   }
 }
