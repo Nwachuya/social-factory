@@ -28,17 +28,12 @@ test("dispatch main once only after a successful check", async () => {
   assert.equal(result, "dispatched");
   await assert.rejects(tick(now, "test", async () => new Response(null, {status:403})), /run check: 403/);
 });
-test("completed streak stops dispatch and stale menus cannot trigger a render", async () => {
-  for (const name of ["PragueKey 14 verified","PragueKey waiting for lunch"]) {
+test("completed streak stops dispatch", async () => {
+    const name = "PragueKey 14 verified";
     const result = await tick(Date.parse("2026-12-25T09:15:00Z"), "test", async (url, options) => {
       assert.equal(options.method, undefined);
       if (url.endsWith("/jobs")) return Response.json({jobs:[{steps:[{name,conclusion:"success"}]}]});
-      if (url.includes("praguekey.com")) {
-        assert.equal(options.headers, undefined);
-        return Response.json({is_today_board:false});
-      }
       return Response.json({workflow_runs:[previous]});
     });
-    assert.match(result,/complete|waiting/);
-  }
+    assert.equal(result,"complete");
 });

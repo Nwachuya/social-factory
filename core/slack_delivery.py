@@ -199,6 +199,8 @@ def build_publish_json(
     for plat in ("instagram", "facebook", "linkedin", "x"):
         if plat in profile.active_platforms or caps.get(plat):
             payload[plat] = str(caps.get(plat) or unified).strip()
+    if payload["delivery_urgency"] == "review_only":
+        payload.update(review_only=True, platforms=[])
     return _slack_safe_json_dumps(payload)
 
 
@@ -242,6 +244,8 @@ def upload_approved_reel(
     slug = str(bundle.get("slug") or "reel")
     filename = f"{profile.project_id}_{slug}.mp4"
     title = f"[{profile.brand_name}] {bundle.get('title') or slug}"[:140]
+    if bundle.get("delivery_urgency") == "review_only":
+        title = f"[TEST ONLY] {title}"
 
     for attempt in range(1, 4):
         try:

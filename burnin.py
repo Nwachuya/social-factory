@@ -10,29 +10,20 @@ from pathlib import Path
 from core.ledger import load_ledger, save_ledger
 from core.slack_delivery import _slack_api_call
 from factory import run_project_pipeline
-from projects.praguekey.profile import PROFILE, PRAGUE
+from projects.praguekey.profile import PROFILE, fetch_praguekey_candidates
 
-TYPES = ("flats", "jobs", "tools", "flats_roundup", "jobs_roundup", "events", "lunch")
+TYPES = ("lunch", "flats", "jobs", "tools", "flats_roundup", "jobs_roundup", "events")
 STATE = "praguekey_burnin_v1"
 
 
-def lunch_window(now):
-    local = now.astimezone(PRAGUE)
-    return local.weekday() < 5 and 8 <= local.hour < 13
-
-
-def pending(streak, now):
+def pending(streak, cursor=0):
     counts = Counter(entry["type"] for entry in streak)
-    order = sorted((k for k in TYPES if counts[k] < 2), key=lambda k: counts[k])
-    if "lunch" in order and lunch_window(now):
-        order.remove("lunch")
-        order.insert(0, "lunch")
-    return order
+    return [k for k in TYPES[cursor:] + TYPES[:cursor] if counts[k] < 2]
 
 
 def board_candidates(kind, streak, run):
     index = sum(row["type"] == kind for row in streak)
-    source = PROFILE.fetch_candidates(set(), kind)
+    source = fetch_praguekey_candidates(set(), kind, review=True)
     expected = "tool_demo" if kind == "tools" else "single" if kind in ("jobs", "flats") else "roundup"
     pool = [c for c in source if c.kind == expected and c.content_type == kind.split("_")[0]]
     if not pool:
@@ -41,8 +32,9 @@ def board_candidates(kind, streak, run):
     offset = index * 2 if expected == "single" else index
     pool = pool[offset:] + pool[:offset]
     seen = {row["source"] for row in streak if row["type"] == kind}
-    return [replace(c, item_key=f"test:{run}:{c.item_key}", slug=f"{c.slug}-test-{run}")
-            for c in pool if c.slug not in seen]
+    return [replace(c, item_key=f"test:{run}:{c.item_key}", slug=f"{c.slug}-test-{run}",
+                    delivery_urgency="review_only")
+            for c in pool if c.slug not in seen or len(pool) == 1]
 
 
 def verified(kind, result, streak, now):
@@ -61,7 +53,8 @@ def verified(kind, result, streak, now):
                 and verdict.get("decision") == "APPROVED" and verdict.get("provider") == "ai-rubric"
                 and verdict.get("score", 0) >= PROFILE.mgr_rules.min_pass_score
                 and verdict.get("whisper_transcript", "").strip()
-                and (kind == "tools" or (expiry and datetime.fromisoformat(expiry.replace("Z", "+00:00")) > now)))
+                and (kind == "tools" or (kind == "lunch" and result.get("delivery_urgency") == "review_only")
+                     or (expiry and datetime.fromisoformat(expiry.replace("Z", "+00:00")) > now)))
 
 
 def receipt(result):
@@ -89,23 +82,20 @@ def main():
     if int(os.getenv("GITHUB_RUN_ATTEMPT", "1")) > 1:
         streak.clear()
         state["resets"] += 1
-    now = datetime.now(timezone.utc)
-    order = pending(streak, now)
+    order = pending(streak, state.get("cursor", 0))
     status = "complete" if not order else "waiting"
     for kind in order:
-        if kind == "lunch" and not lunch_window(now):
-            continue
         candidates = board_candidates(kind, streak, run)
         if not candidates:
             continue
         profile = replace(PROFILE, fetch_candidates=lambda *_: candidates)
+        state["cursor"] = (TYPES.index(kind) + 1) % len(TYPES)
         result = run_project_pipeline(profile, content_type=kind)
         link = receipt(result) if verified(kind, result, streak, datetime.now(timezone.utc)) else None
         if link:
             streak.append({"type": kind, "run": run, "file": result["slack_file_id"], "url": link,
                            "source": result["slug"].rsplit("-test-", 1)[0], "seconds": result["measured_seconds"]})
-            remaining = pending(streak, now)
-            status = "complete" if not remaining else "waiting_lunch" if remaining == ["lunch"] else "verified"
+            status = "complete" if not pending(streak) else "verified"
         else:
             streak.clear()
             state["resets"] += 1
@@ -113,8 +103,6 @@ def main():
         print(json.dumps({"type": kind, "status": status, "attempt": result.get("attempt"),
                           "notes": result["verdict"]["notes"], "delivery": link}))
         break
-    if status == "waiting" and order == ["lunch"]:
-        status = "waiting_lunch"
     state.update(last_run=run, status=status)
     ledger = load_ledger()
     ledger[STATE] = state

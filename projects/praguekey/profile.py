@@ -313,7 +313,7 @@ def _choose_auto_content_type(now: datetime, posted_keys: set[str]) -> list[str]
     return cycle[slot:] + cycle[:slot]
 
 
-def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto") -> list[CandidateItem]:
+def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto", *, review: bool = False) -> list[CandidateItem]:
     """Build prioritized PragueKey CandidateItems across all 5 content types."""
     now = datetime.now(timezone.utc)
     req_type = (content_type or "auto").strip().lower()
@@ -333,13 +333,13 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
             if slot_kind == "lunch":
                 ldata = _http_json("/api/lunch-today")
                 today = now.astimezone(PRAGUE).date().isoformat()
-                if not ldata.get("is_today_board") or ldata.get("menu_date") != today:
+                if not ldata.get("menu_date") or (not review and (not ldata.get("is_today_board") or ldata.get("menu_date") != today)):
                     continue
                 menu_date = str(ldata.get("menu_date") or now.strftime("%Y-%m-%d"))
                 rkey = f"lunch-roundup-{menu_date}"
                 if rkey in posted_keys:
                     continue
-                items = [x for x in (ldata.get("items") or []) if x.get("mains_json") and x.get("menu_date") == today]
+                items = [x for x in (ldata.get("items") or []) if x.get("mains_json") and x.get("menu_date") == menu_date]
                 picked: list[dict[str, Any]] = []
                 seen_d: set[int] = set()
                 seen_places = set()
@@ -360,14 +360,14 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                     if len(picked) == 4:
                         ends = [re.search(r"(\d{1,2}:\d\d)\s*$", p["serving_hours"]) for p in picked]
                         if all(ends):
-                            cutoff = min(datetime.strptime(f"{today} {m[1]}", "%Y-%m-%d %H:%M").replace(tzinfo=PRAGUE) for m in ends)
-                            if cutoff > now + timedelta(minutes=20):
+                            cutoff = min(datetime.strptime(f"{menu_date} {m[1]}", "%Y-%m-%d %H:%M").replace(tzinfo=PRAGUE) for m in ends)
+                            if review or cutoff > now + timedelta(minutes=20):
                                 out.append(CandidateItem(
                                     item_key=rkey, slug=rkey if not out else rkey+"-alt",
                                     title=f"Today's English Lunch Menus in Prague ({menu_date})",
                                     url=f"{SITE_ORIGIN}/lunch/", content_type="lunch",
                                     video_format="editorial_broll_roundup", kind="roundup",
-                                    delivery_urgency="immediate", valid_until=cutoff.astimezone(timezone.utc).isoformat(),
+                                    delivery_urgency="review_only" if review else "immediate", valid_until=cutoff.astimezone(timezone.utc).isoformat(),
                                     meta={"menu_date": menu_date, "places": picked}))
                         picked, seen_d = [], set()
                         if len(out) == 2:
@@ -812,7 +812,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             "content_type": "tools",
             "video_format": "interactive_tool_demo",
             "kind": "tool_demo",
-            "delivery_urgency": "evergreen",
+            "delivery_urgency": item.delivery_urgency,
             "valid_until": "",
             "slug": item.slug,
             "title": item.title,
@@ -834,38 +834,53 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(
             (
                 "cover",
-                f"Here are today's lunch menus in English for {count_word} Prague districts. You can compare the prices for each main course and check when each restaurant serves lunch.",
+                f"Here are today's lunch menus from {count_word} Prague districts. I’ll give you the prices in Czech crowns so you can decide whether to add soup to your order.",
             )
         )
         for idx, pl in enumerate(places, 1):
             mains = pl["_parsed_mains"]
             dish1 = _clean_spoken_dish(str(mains[0].get("name_en") or "daily Czech lunch special"))
-            price1 = int(mains[0].get("price_czk") or 189)
+            price1 = int(mains[0]["price_czk"])
             v_name = _strip_source_prefix(str(pl.get("venue_name") or pl.get("place_name") or f"Prague {pl.get('district_id', 1)} Kitchen").strip())
             d_id = int(pl.get("district_id") or 1)
             soup_en = _clean_spoken_dish(str(pl.get("soup_en") or "")) if pl.get("soup_en") else ""
             soup_czk = int(pl.get("soup_czk") or 0)
             hours_raw = str(pl.get("serving_hours") or "").strip()
 
+            location = f"{v_name} in Prague {int_to_words(d_id)}"
             if soup_en and soup_czk > 0:
-                soup_part = f"you can begin with {soup_en} for {_czk_words(soup_czk)}. "
+                soup_part = (
+                    f"At {location}, you can start with {soup_en} for {_czk_words(soup_czk)}.",
+                    f"Over at {location}, the chefs serve {soup_en} for {_czk_words(soup_czk)}.",
+                    f"If you’re near {location}, try the {soup_en} for {_czk_words(soup_czk)}.",
+                    f"Our last stop is {location}. You’ll pay {_czk_words(soup_czk)} for {soup_en}.",
+                )[idx-1]
             elif soup_en:
-                soup_part = f"daily soup on the menu is {soup_en}. "
+                soup_part = f"At {location}, you can start your meal with {soup_en}."
             else:
-                soup_part = "you can choose between these main courses. "
+                soup_part = f"At {location}, you can choose between these lunch dishes."
 
             if len(mains) >= 2:
                 dish2 = _clean_spoken_dish(str(mains[1].get("name_en") or ""))
-                price2 = int(mains[1].get("price_czk") or price1)
-                second_part = f". You can also order {dish2} for {_czk_words(price2)}."
+                price2 = int(mains[1]["price_czk"])
+                second_part = (
+                    f". For {_czk_words(price2)}, you can order {dish2} instead.",
+                    f". Your other option is {dish2} for {_czk_words(price2)}.",
+                    f". They also serve {dish2} for {_czk_words(price2)}.",
+                    f". If you prefer {dish2}, that’s {_czk_words(price2)}.",
+                )[idx-1]
             else:
                 second_part = ". If you’d like soup with your meal, ask whether you pay for it separately or as part of a set menu."
 
             segments.append(
                 (
                     f"item_{idx}",
-                    f"At {v_name} in Prague {int_to_words(d_id)}, {soup_part}"
-                    f"Order {dish1} for {_czk_words(price1)}{second_part}",
+                    f"{soup_part} " + (
+                        f"For the main course, you can get {dish1} for {_czk_words(price1)}",
+                        f"You’ll pay {_czk_words(price1)} for {dish1}",
+                        f"The chefs serve {dish1} for {_czk_words(price1)}",
+                        f"For {_czk_words(price1)}, you can have {dish1}",
+                    )[idx-1] + second_part,
                 )
             )
             cards.append(
@@ -1043,7 +1058,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(
             (
                 "cover",
-                f"Here are {count_word} direct-owner apartments open for rent across Prague with zero commission, so you deal directly with the landlord instead of paying a one-month agency fee.",
+                f"You can rent these {count_word} Prague flats directly from the owners with zero commission. As we go through them, listen for the deposit. That’s the amount you’ll need on top of your first month’s rent.",
             )
         )
         for idx, fl in enumerate(flats, 1):
@@ -1060,7 +1075,17 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             where_spoken = f"in Prague {int_to_words(p_num)}"
             layout = str(fl.get("layout") or "2+kk").strip()
             t_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} in {d_name}").strip())
-            sqm_bits = f" with {int_to_words(sqm)} square meters" if sqm > 0 else ""
+            size = f"{int_to_words(sqm)} square meters" if sqm else ""
+            home = " ".join(filter(None, (f_art, furn, _spoken_layout(layout))))
+            opening = (
+                f"Let’s start {where_spoken}. The owner is renting out {home}.",
+                f"If you’re looking {where_spoken}, you can rent {home}.",
+                f"Our next stop is Prague {int_to_words(p_num)}. Here you’ll find {home}.",
+                f"The last option is {home} {where_spoken}.",
+            )[idx-1]
+            if size:
+                opening += " " + (f"You get {size} of floor space.", f"The floor area is {size}.",
+                                   f"You have {size} here.", f"In total, you get {size}.")[idx-1]
 
             if util > 0:
                 price_detail = (
@@ -1068,14 +1093,15 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                 )
             else:
                 price_detail = (
-                    f"Base rent is {_czk_words(rent)} a month. Ask about utility costs separately. The owner requests a refundable deposit of {_czk_words(dep)}."
-                )
-
-            lead = ("You can rent", "You’ll also find", "You can view", "You can also rent")[idx - 1]
+                    f"The owner asks for {_czk_words(rent)} a month in rent and {_czk_words(dep)} as a deposit.",
+                    f"Rent is {_czk_words(rent)} a month. You’ll need another {_czk_words(dep)} for the deposit.",
+                    f"For the first month, budget {_czk_words(rent)} for rent plus {_czk_words(dep)} for the deposit.",
+                    f"You’d pay {_czk_words(rent)} in rent each month. The refundable deposit is {_czk_words(dep)}.",
+                )[idx-1]
             segments.append(
                 (
                     f"item_{idx}",
-                    f"{lead} {f_art} {furn} {_spoken_layout(layout)}{sqm_bits} {where_spoken}. {price_detail}",
+                    f"{opening} {price_detail}",
                 )
             )
             cards.append(
@@ -1093,7 +1119,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(
             (
                 "cta",
-                "To compare what you’ll need when you sign, add the deposit to the first month’s listed costs. Confirm any separate electricity or gas bills with the owner. "
+                "Where I’ve quoted base rent alone, ask the owner for the monthly utility estimates. Check whether you’ll pay for electricity or gas directly. "
                 "Open Prague Key dot com through the link in bio and copy a Czech message to arrange a viewing.",
             )
         )
@@ -1151,7 +1177,7 @@ def _validate_praguekey_bundle(bundle: dict[str, Any]) -> list[str]:
     vo = str(bundle.get("voiceover_script") or "")
     if bundle.get("content_type") == "lunch" and not vo.startswith("Here are today's"):
         errs.append("Lunch must open with today's menu")
-    if bundle.get("files", {}).get("video_mp4") and bundle.get("valid_until"):
+    if bundle.get("files", {}).get("video_mp4") and bundle.get("valid_until") and bundle.get("delivery_urgency") != "review_only":
         if datetime.fromisoformat(bundle["valid_until"]) <= datetime.now(timezone.utc):
             errs.append("Expired before delivery")
     if re.search(r"\bCZK\b", vo):

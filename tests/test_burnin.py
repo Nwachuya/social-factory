@@ -7,20 +7,13 @@ from projects.praguekey.profile import PROFILE
 
 
 class BurnInTests(unittest.TestCase):
-    def test_two_rounds_with_lunch_delayed(self):
-        night = datetime(2026, 12, 25, 1, tzinfo=timezone.utc)
-        morning = night.replace(hour=8)
+    def test_two_full_rounds_without_time_restrictions(self):
         streak = []
-        for _ in range(12):
-            kind = next(k for k in burnin.pending(streak, night) if k != "lunch")
+        for index, expected in enumerate(burnin.TYPES * 2):
+            kind = burnin.pending(streak, index % 7)[0]
+            self.assertEqual(kind, expected)
             streak.append({"type": kind})
-        self.assertEqual(burnin.pending(streak, night), ["lunch"])
-        self.assertFalse(burnin.lunch_window(night))
-        self.assertTrue(burnin.lunch_window(morning))
-        streak.append({"type": "lunch"})
-        self.assertEqual(burnin.pending(streak, morning), ["lunch"])
-        streak.append({"type": "lunch"})
-        self.assertFalse(burnin.pending(streak, morning))
+        self.assertFalse(burnin.pending(streak))
 
     def test_retry_missing_evidence_wrong_type_or_short_render_never_counts(self):
         now = datetime.now(timezone.utc)
@@ -38,7 +31,7 @@ class BurnInTests(unittest.TestCase):
 
     def test_stale_board_even_on_explicit_dispatch(self):
         with patch("projects.praguekey.profile._http_json", return_value={"menu_date":"2026-12-23","is_today_board":False}):
-            self.assertEqual(burnin.board_candidates("lunch", [], "1"), [])
+            self.assertEqual(PROFILE.fetch_candidates(set(), "lunch"), [])
 
     def test_rejected_first_take_resets_progress_even_after_successful_retry(self):
         state = {"streak":[{"type":"jobs"}], "resets":0}

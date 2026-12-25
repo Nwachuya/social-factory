@@ -24,16 +24,6 @@ export async function tick(time, token, request = fetch) {
     const steps = (await jobs.json()).jobs.flatMap(job => job.steps || []);
     const passed = name => steps.some(step => step.name === name && step.conclusion === "success");
     if (passed("PragueKey 14 verified")) return "complete";
-    if (passed("PragueKey waiting for lunch")) {
-      const local = new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Europe/Prague", weekday: "short", hour: "2-digit", hourCycle: "h23"
-      }).formatToParts(time);
-      const part = key => local.find(p => p.type === key).value;
-      if (["Sat","Sun"].includes(part("weekday")) || +part("hour") < 8 || +part("hour") >= 13)
-        return "waiting: outside lunch window";
-      const response = await request("https://praguekey.com/api/lunch-today", {redirect:"manual",signal:AbortSignal.timeout(15000)});
-      if (!response.ok || !(await response.json()).is_today_board) return "waiting: no fresh menu";
-    }
   }
   const result = await request(`${workflow}/dispatches`, {
     ...options(), method: "POST", body: JSON.stringify({ ref: "main", inputs: {project:"praguekey",content_type:"burnin"} }),

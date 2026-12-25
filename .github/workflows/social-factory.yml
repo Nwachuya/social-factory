@@ -109,7 +109,3 @@ jobs:
       - name: PragueKey 14 verified
         if: steps.produce.outputs.trial == 'complete'
         run: echo 'All seven types verified twice.'
-
-      - name: PragueKey waiting for lunch
-        if: steps.produce.outputs.trial == 'waiting_lunch'
-        run: echo 'Waiting for a current Prague menu.'
