@@ -129,6 +129,11 @@
         "url": "https://praguekey.com/tools/move-in-cost/",
         "kind": "tools:interactive_tool_demo",
         "posted_at": "2026-12-25T03:50:54.726082+00:00"
+      },
+      "test:51721121380:flats-roundup-2026-12-25-0": {
+        "url": "https://praguekey.com/flats/",
+        "kind": "flats:editorial_broll_roundup",
+        "posted_at": "2026-12-25T04:09:16.546685+00:00"
       }
     }
   },
@@ -141,11 +146,19 @@
         "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D062EDY57/praguekey_tool-move-in-cost-test-51719330433.mp4",
         "source": "tool-move-in-cost",
         "seconds": 92.18
+      },
+      {
+        "type": "flats_roundup",
+        "run": "51721121380",
+        "file": "F0D0291QJF8",
+        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D0291QJF8/praguekey_flats-roundup-2026-12-25-0-test-51721121380.mp4",
+        "source": "flats-roundup-2026-12-25-0",
+        "seconds": 106.41
       }
     ],
     "resets": 4,
-    "cursor": 4,
-    "last_run": "51719330433",
+    "cursor": 5,
+    "last_run": "51721121380",
     "status": "verified"
   }
 }
