@@ -148,27 +148,10 @@
     }
   },
   "praguekey_burnin_v1": {
-    "streak": [
-      {
-        "type": "lunch",
-        "run": "51726750347",
-        "file": "F0CVD4F41QV",
-        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0CVD4F41QV/praguekey_lunch-roundup-2026-12-23-test-51726750347.mp4",
-        "source": "lunch-roundup-2026-12-23",
-        "seconds": 127.1
-      },
-      {
-        "type": "flats",
-        "run": "51728561062",
-        "file": "F0D0YRW1GV6",
-        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D0YRW1GV6/praguekey_flat-24846138-bartolomejska-2-kk-test-51728561062.mp4",
-        "source": "flat-24846138-bartolomejska-2-kk",
-        "seconds": 104.32
-      }
-    ],
-    "resets": 6,
-    "cursor": 2,
-    "last_run": "51728561062",
-    "status": "verified"
+    "streak": [],
+    "resets": 7,
+    "cursor": 3,
+    "last_run": "51730480224",
+    "status": "reset"
   }
 }
