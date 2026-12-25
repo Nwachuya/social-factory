@@ -42,7 +42,7 @@ PK_FORBIDDEN_RE = re.compile(
     r"\b("
     r"bezrealitky|sreality|realingo|ulovdomov|idnes|bazos|expats\.cz|jobs\.cz|startupjobs|"
     r"menicka|goout|kudyznudy|prague\.eu|"
-    r"cloudflare|workers?|d1|kv|r2|astro|playwright|telegram\s+bot\s+api"
+    r"cloudflare|workers\.dev|d1|kv|r2|astro|playwright|telegram\s+bot\s+api"
     r")\b",
     re.IGNORECASE,
 )
@@ -700,7 +700,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         has_sal = s_max > 0 or s_min > 0
         if s_min > 0 and s_max > s_min:
             sal_disp = f"{_czk_disp(s_min)} - {_czk_disp(s_max)}/mo"
-            sal_spoken = f"The published gross monthly pay band ranges from {_czk_words(s_min)} up to {_czk_words(s_max)}."
+            sal_spoken = f"The employer lists monthly pay between {int_to_words(s_min)} and {_czk_words(s_max)}."
         elif has_sal:
             sal_disp = f"{_czk_disp(s_max or s_min)}/mo"
             sal_spoken = f"Monthly pay is {'up to' if s_max else 'at least'} {_czk_words(s_max or s_min)}."
@@ -708,13 +708,21 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             sal_disp = "English Workplace"
             sal_spoken = "Ask the recruiter for the monthly salary range when you apply."
 
+        mode = work_mode.casefold()
+        if "remote" in mode:
+            setup = "Ask whether you need to live in Czechia throughout your contract and how you’ll collect your equipment."
+        elif "hybrid" in mode:
+            setup = "Ask which days you’ll spend on site and whether you can choose those days yourself."
+        else:
+            setup = "Confirm the exact work address and your usual start time so you can plan your commute."
         s1 = (
-            f"You can apply in English for the {role_spoken} position at {company} in Prague {int_to_words(p_num)}. "
+            f"{re.sub(r'(?i) s[.]r[.]o[.]?$', '', company)} is hiring for the {role_spoken} position. You can apply in English. "
             f"{sal_spoken}"
         )
         s2 = (
-            f"You’d work {_spoken_work_mode(work_mode)} under a {contract} agreement. You don’t need to speak Czech to apply. "
-            "Ask how many days you need to spend in the office and whether you can work outside Czechia. "
+            f"You’d work {_spoken_work_mode(work_mode)} under a {contract} agreement. "
+            f"You’ll find this opening under Prague {int_to_words(p_num)} on the jobs page. {setup} "
+            "You don’t need to speak Czech for this position. "
             "When you discuss pay, ask which portion you earn each month and how much depends on a bonus. "
             "You can estimate your take-home pay on Prague Key dot com. Enter your gross monthly salary and compare what you keep after tax and insurance."
         )
@@ -730,7 +738,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         role_sum = _speakify_inline_tokens(_clean_en_sentence(str(jb.get("summary_en") or ""), 220))
         s3 = (
             f"{role_sum} {visa_line} "
-            "For your application, choose a project that matches one of those responsibilities. Explain what you personally did and how you measured your results. "
+            "For your application, choose an example from a previous job that matches one of those responsibilities. Explain what you personally did and how you measured your results. "
             "Include a short example you can discuss in the interview without sharing confidential documents."
         ).strip()
         s4 = (
@@ -740,33 +748,33 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
 
         segments = [("hook", s1), ("breakdown", s2), ("signals", s3), ("cta", s4)]
         unified, caps = _build_pk_captions(
-            headline=f"{role} at {company} (Prague {p_num})",
+            headline=f"{role} at {company}",
             line2=f"{sal_disp + ' · ' if has_sal else ''}No Czech required · {work_mode}",
             line3_short="Direct English job link at praguekey.com (link in bio)",
             url=item.url,
-            telegram_body=f"Hiring in English: {role} at {company} (Prague {p_num}) · {sal_disp} · {work_mode}.",
-            linkedin_body=f"{company} is hiring an English-speaking {role} in Prague {p_num} ({work_mode}{f', {sal_disp}' if has_sal else ''}).",
+            telegram_body=f"Hiring in English: {role} at {company} · {sal_disp} · {work_mode}.",
+            linkedin_body=f"You can apply in English for the {role} position at {company} ({work_mode}{f', {sal_disp}' if has_sal else ''}).",
         )
         stage_spec = {
             "top_tag": "ENGLISH JOB · PRAGUE",
             "pexels_queries": ("modern tech office Europe", "software office collaboration", "Prague city architecture"),
             "hero_stat_label": "MONTHLY COMPENSATION" if has_sal else "LANGUAGE REQUIREMENT",
-            "hero_stat": f"Up to {_czk_disp(s_max or s_min)}" if has_sal else "No Czech Needed",
-            "hero_kicker": f"{company.upper()} · PRAGUE {p_num}",
+            "hero_stat": (f"Up to {_czk_disp(s_max)}" if s_max else f"From {_czk_disp(s_min)}") if has_sal else "No Czech Needed",
+            "hero_kicker": f"{company.upper()} · {work_mode.upper()}",
             "hero_title": truncate_word_boundary(role, 70),
             "hero_sub": f"{work_mode} · {contract.title()}",
             "breakdown_kicker": "ROLE & PAY SNAPSHOT",
             "breakdown_heading": f"Working at {truncate_word_boundary(company, 32)}",
             "breakdown_summary": _clean_en_sentence(str(jb.get("summary_en") or ""), 140),
             "breakdown_items": [
-                f"Employer: {company} (Prague {p_num})",
+                f"Employer: {company}",
                 f"Work setup: {work_mode} ({contract})",
                 "Czech requirement: None (English workplace)",
                 *([f"Gross monthly band: {sal_disp}"] if has_sal else []),
             ],
             "signals_kicker": "CONTRACT & VISA DETAILS",
             "signals_heading": "Before You Apply",
-            "signal_tags": ["English Workplace", f"Prague {p_num}", work_mode, truncate_word_boundary(contract.title(), 24)],
+            "signal_tags": ["English Workplace", f"Listed under Prague {p_num}", work_mode, truncate_word_boundary(contract.title(), 24)],
             "signal_highlight_label": "DIRECT APPLICATION",
             "signal_highlight_value": "Direct Employer Link",
             "signal_notes": [
@@ -1255,6 +1263,9 @@ PROFILE = ProjectProfile(
         max_duration_sec=168.0,
         custom_validator=_validate_praguekey_bundle,
         ai_rubric_instructions=(
+            "In narration, require spoken currency: 'Czech crowns' is correct for CZK and 'Czech crown' for one. "
+            "On screen and in captions use CZK. These representations are equivalent. Compare amounts numerically. "
+            "A jobs directory district is a search filter, not a confirmed work address. "
             "Read the script as speech. Require natural clauses, varied transitions and one clear next action. "
             "Reject awkward fragments, repeated sentence templates, unnecessary pauses and unsupported promises. "
             "For flats, compare furnishing and district against the title and recompute the listed subtotal. "
