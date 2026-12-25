@@ -124,14 +124,28 @@
         "url": "https://praguekey.com/jobs/ats-apify-1dbcda58-379-apify-technologies-senior-ai-engineer/",
         "kind": "jobs:editorial_broll_4scene",
         "posted_at": "2026-12-25T03:42:26.248652+00:00"
+      },
+      "test:51719330433:tool:tool-move-in-cost": {
+        "url": "https://praguekey.com/tools/move-in-cost/",
+        "kind": "tools:interactive_tool_demo",
+        "posted_at": "2026-12-25T03:50:54.726082+00:00"
       }
     }
   },
   "praguekey_burnin_v1": {
-    "streak": [],
+    "streak": [
+      {
+        "type": "tools",
+        "run": "51719330433",
+        "file": "F0D062EDY57",
+        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D062EDY57/praguekey_tool-move-in-cost-test-51719330433.mp4",
+        "source": "tool-move-in-cost",
+        "seconds": 92.18
+      }
+    ],
     "resets": 4,
-    "cursor": 3,
-    "last_run": "51717462802",
-    "status": "reset"
+    "cursor": 4,
+    "last_run": "51719330433",
+    "status": "verified"
   }
 }
