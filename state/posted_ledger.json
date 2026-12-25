@@ -189,31 +189,19 @@
         "url": "https://praguekey.com/lunch/",
         "kind": "lunch:editorial_broll_roundup",
         "posted_at": "2026-12-25T08:23:16.024937+00:00"
+      },
+      "test:51755649171:flat:br-667987-667987-nabidka-pronajem-bytu-ruzova-praha": {
+        "url": "https://praguekey.com/flats/br-667987-667987-nabidka-pronajem-bytu-ruzova-praha/",
+        "kind": "flats:editorial_broll_4scene",
+        "posted_at": "2026-12-25T08:43:08.810903+00:00"
       }
     }
   },
   "praguekey_burnin_v1": {
-    "streak": [
-      {
-        "type": "events",
-        "run": "51751705275",
-        "file": "F0D07673R41",
-        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D07673R41/praguekey_events-roundup-2026-12-25-alt-test-51751705275.mp4",
-        "source": "events-roundup-2026-12-25-alt",
-        "seconds": 96.69
-      },
-      {
-        "type": "lunch",
-        "run": "51753707408",
-        "file": "F0D078CJDUH",
-        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D078CJDUH/praguekey_lunch-roundup-2026-12-23-test-51753707408.mp4",
-        "source": "lunch-roundup-2026-12-23",
-        "seconds": 127.1
-      }
-    ],
-    "resets": 10,
-    "cursor": 1,
-    "last_run": "51753707408",
-    "status": "verified"
+    "streak": [],
+    "resets": 11,
+    "cursor": 2,
+    "last_run": "51755649171",
+    "status": "reset"
   }
 }
