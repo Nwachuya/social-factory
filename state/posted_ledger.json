@@ -199,6 +199,11 @@
         "url": "https://praguekey.com/jobs/ats-apify-d7bb9504-494-apify-technologies-senior-backend-engineer-core-ser/",
         "kind": "jobs:editorial_broll_4scene",
         "posted_at": "2026-12-25T08:53:07.024829+00:00"
+      },
+      "test:51759465677:tool:tool-move-in-cost": {
+        "url": "https://praguekey.com/tools/move-in-cost/",
+        "kind": "tools:interactive_tool_demo",
+        "posted_at": "2026-12-25T09:05:19.941606+00:00"
       }
     }
   },
@@ -211,11 +216,19 @@
         "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D096V4CR2/praguekey_job-ats-apify-d7bb9504-494-apify-technologies-senior-bac-test-51757582046.mp4",
         "source": "job-ats-apify-d7bb9504-494-apify-technologies-senior-bac",
         "seconds": 103.84
+      },
+      {
+        "type": "tools",
+        "run": "51759465677",
+        "file": "F0D098NDF0U",
+        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D098NDF0U/praguekey_tool-move-in-cost-test-51759465677.mp4",
+        "source": "tool-move-in-cost",
+        "seconds": 92.18
       }
     ],
     "resets": 11,
-    "cursor": 3,
-    "last_run": "51757582046",
+    "cursor": 4,
+    "last_run": "51759465677",
     "status": "verified"
   }
 }
