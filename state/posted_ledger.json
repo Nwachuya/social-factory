@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "last_project": "praguekey",
+  "last_project": "openittenders",
   "posted": {
     "openittenders": {
       "uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e": {
@@ -17,6 +17,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-wigan-leigh-college-hr-payroll-software-185db4eb/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2026-12-24T21:28:57.108762+00:00"
+      },
+      "uk-fts-gb-gnss-simulator-hardware-software-and-on-going-1a118b77": {
+        "url": "https://openittenders.com/tender/uk-fts-gb-gnss-simulator-hardware-software-and-on-going-1a118b77/",
+        "kind": "tenders:editorial_broll_4scene",
+        "posted_at": "2026-12-25T00:26:55.215090+00:00"
       }
     },
     "praguekey": {
