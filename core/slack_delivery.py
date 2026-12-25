@@ -280,6 +280,7 @@ def upload_approved_reel(
                 },
             )
             if res3.get("ok"):
+                bundle["slack_file_id"] = info["file_id"]
                 return True, channel_id
             print(f"[slack] completeUploadExternal not ok (attempt {attempt}): {res3.get('error')}", file=sys.stderr)
         except Exception as exc:

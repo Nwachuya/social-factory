@@ -236,7 +236,7 @@ def run_project_pipeline(
                     }
                     print(f"[factory] {profile.project_id} upload failed ({item.slug}), retrying if attempts remain", file=sys.stderr)
                     continue
-            if not dry_run and (uploaded or skip_video):
+            if not dry_run and uploaded:
                 record_posted_item(
                     project_id=profile.project_id,
                     item_key=item.item_key,
@@ -261,6 +261,8 @@ def run_project_pipeline(
                 "attempt": attempt_idx,
                 "verdict": verdict,
                 "slack_uploaded": uploaded,
+                "slack_file_id": bundle.get("slack_file_id"),
+                "measured_seconds": bundle.get("measured_seconds"),
                 "publish_json": json.loads(build_publish_json(profile, bundle, mgr_score=score_val)),
                 "bundle_path": bundle.get("bundle_path"),
             }

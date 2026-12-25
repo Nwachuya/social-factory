@@ -95,7 +95,7 @@ def merge_ledger_data(remote_data: dict[str, Any], local_data: dict[str, Any]) -
             for item_k, meta in items.items():
                 dest[item_k] = meta
     last_proj = str((local_data or {}).get("last_project") or (remote_data or {}).get("last_project") or "")
-    return {"version": 1, "last_project": last_proj, "posted": merged_posted}
+    return {**remote_data, **local_data, "version": 1, "last_project": last_proj, "posted": merged_posted}
 
 
 def pick_next_project_id(enabled_project_ids: list[str], *, path: Path = DEFAULT_LEDGER_PATH) -> str:

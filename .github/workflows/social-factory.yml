@@ -52,11 +52,16 @@ jobs:
 
       - name: Pre-flight Code & Pipeline Unit Test Gate
         run: |
-          python3 -m pyflakes factory.py core projects tests
+          python3 -m pyflakes burnin.py factory.py core projects tests
+          node --test tests/cron.test.mjs
           python3 -m unittest discover -s tests
 
       - name: Produce Multi-Format 9:16 Reel, Run Silent @mgr QA (1 Retry) & Deliver to Project Slack Channel
+        id: produce
         env:
+          PROJECT: ${{ inputs.project }}
+          CTYPE: ${{ inputs.content_type || 'auto' }}
+          SLUG: ${{ inputs.slug }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
@@ -65,13 +70,10 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           GITHUB_RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
-          if [ -n "${{ inputs.project }}" ]; then
-            CTYPE="${{ inputs.content_type || 'auto' }}"
-            SLUG_ARG=""
-            if [ -n "${{ inputs.slug }}" ]; then
-              SLUG_ARG="--slug ${{ inputs.slug }}"
-            fi
-            python3 factory.py run --project "${{ inputs.project }}" --content-type "$CTYPE" $SLUG_ARG
+          if [[ "$PROJECT" == praguekey && "$CTYPE" == burnin ]]; then
+            python3 burnin.py
+          elif [ -n "$PROJECT" ]; then
+            python3 factory.py run --project "$PROJECT" --content-type "$CTYPE" --slug "$SLUG"
           else
             python3 factory.py run-next
           fi
@@ -103,3 +105,11 @@ jobs:
           done
           echo "Failed to push posted_ledger.json after 4 attempts" >&2
           exit 1
+
+      - name: PragueKey 14 verified
+        if: steps.produce.outputs.trial == 'complete'
+        run: echo 'All seven types verified twice.'
+
+      - name: PragueKey waiting for lunch
+        if: steps.produce.outputs.trial == 'waiting_lunch'
+        run: echo 'Waiting for a current Prague menu.'

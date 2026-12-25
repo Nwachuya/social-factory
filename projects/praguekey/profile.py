@@ -16,6 +16,9 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
+
+PRAGUE = ZoneInfo("Europe/Prague")
 
 from core.http_client import fetch_json_resilient
 from core.mgr_gate import load_banned_tokens
@@ -53,7 +56,7 @@ PRAGUE_PEXELS = (
 
 LAYOUT_SPOKEN = {
     "1+kk": "one-room studio",
-    "1+1": "one-bedroom separate-kitchen flat",
+    "1+1": "one-room flat with a separate kitchen",
     "2+kk": "two-room flat",
     "2+1": "two-room separate-kitchen flat",
     "3+kk": "three-room flat",
@@ -69,11 +72,11 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
         "url": f"{SITE_ORIGIN}/tools/move-in-cost/",
         "summary": "Calculate your day-one Prague signing cash, statutory three-month deposit ceiling, and zero-commission savings.",
         "voiceover": (
-            "Before you sign a lease or wire money to a landlord in Prague, you want to know the exact signing cash leaving your bank account on day one.\n\n"
+            "You can work out how much money you need to rent a flat in Prague by separating the first month's bills from the deposit.\n\n"
             "On Prague Key dot com, open the free Move-In Cost Calculator and choose your apartment layout, such as a two-room flat.\n\n"
             "Next, type in the monthly base rent at twenty-six thousand five hundred Czech crowns, add building service charges at three thousand eight hundred Czech crowns, "
             "and enter your monthly electricity and gas advance at one thousand five hundred Czech crowns.\n\n"
-            "Under the deposit selector, pick two months of net rent, or test a higher amount to see how Czech Civil Code Section twenty-two fifty-four caps any residential security deposit at three times the monthly rent.\n\n"
+            "Under deposit, I’m choosing two months of base rent. That’s fifty-three thousand crowns. Add the first month’s rent and both advances and you’ll need eighty-four thousand eight hundred crowns before any agency fee.\n\n"
             "You can also compare a standard Prague agency fee of one month's rent plus twenty-one percent value-added tax against renting directly from an owner with zero commission.\n\n"
             "On a twenty-six thousand five hundred crown flat, skipping that agency commission keeps over thirty-two thousand Czech crowns in your pocket on move-in day, "
             "and you see your full upfront total converted into both Czech crowns and euros so you can prepare your bank transfer limit ahead of signing.\n\n"
@@ -95,11 +98,11 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
         "url": f"{SITE_ORIGIN}/tools/zivno-vs-employee/",
         "summary": "Compare net monthly Czech crowns in your pocket on a full-time employee contract versus a Czech Zivno trade license.",
         "voiceover": (
-            "When you receive two job offers in Prague, one as a full-time employee and another on a Czech Zivno trade license, the higher gross number on paper does not always put more money in your bank account.\n\n"
+            "You can compare a Prague salary with a freelance rate by calculating what you keep each month. Start with the same amount on both sides so you can see the difference in deductions.\n\n"
             "On Prague Key dot com, open the free Zivno versus Employee Take-Home Calculator and enter a gross monthly figure such as ninety-five thousand Czech crowns.\n\n"
             "For a full-time Czech employment contract, your employer deducts income tax, social security, and public health insurance before your salary arrives, while also covering paid annual vacation days and statutory sick leave.\n\n"
-            "On a Czech Zivno trade license, you apply the sixty-percent flat expense deduction or join the monthly lump-sum tax band, and you pay your own mandatory monthly social and health insurance deposits directly.\n\n"
-            "Inside the calculator, you see both net monthly take-home figures side by side under current twenty twenty-six Czech thresholds, along with the effective tax percentage and annual net difference in Czech crowns.\n\n"
+            "When you invoice a customer under a Czech trade licence, you handle your own contributions. Check which expense allowance applies to your work and which tax arrangement you qualify for.\n\n"
+            "Compare the two monthly estimates side by side. If you invoice for eleven months at that rate, your annual revenue is one million forty-five thousand crowns. Divide that by twelve to budget for a month without invoices. Allow for expenses you pay yourself, too.\n\n"
             "That side-by-side comparison lets you negotiate a contractor rate that genuinely compensates you for public holidays, vacation days, and self-paid social contributions before you sign an agreement.\n\n"
             "Visit Prague Key dot com or open the link in bio to compare your own Prague salary or contractor offer, and browse English-speaking Prague roles hiring without Czech fluency."
         ),
@@ -128,16 +131,17 @@ def _clean_file_slug(prefix: str, raw_slug: str) -> str:
     return f"{prefix}-{cleaned[:52]}" if cleaned else prefix
 
 
-def _primary_area_spoken(district_name: str, p_num: int) -> str:
-    raw = str(district_name or "").replace("&amp;", "and").strip()
-    if not raw or raw.lower() == f"prague {p_num}":
-        return ""
-    first = re.split(r"[,&/]", raw)[0].strip()
-    return first if len(first) >= 3 else ""
+def _furnishing(flat):
+    value = flat.get("furnished")
+    if value in ("partly", "partial", "partly furnished"):
+        return "partly furnished"
+    if value in (True, "yes", "furnished"):
+        return "furnished"
+    return "unfurnished" if value in (False, "no", "unfurnished") else ""
 
 
 def _district_num(raw: dict[str, Any], default: int = 1) -> int:
-    for key in ("district_id", "prague_num"):
+    for key in ("prague_num", "district_id"):
         val = str(raw.get(key) or "")
         m = re.search(r"\d+", val)
         if m:
@@ -305,7 +309,7 @@ def _choose_auto_content_type(now: datetime, posted_keys: set[str]) -> list[str]
     if now.weekday() < 5 and 8 <= now.hour <= 10 and today_key not in posted_keys:
         return ["lunch", "flats", "jobs", "events", "tools"]
     cycle = ["flats", "jobs", "events", "flats_roundup", "tools", "jobs_roundup"]
-    slot = (now.timetuple().tm_yday * 144 + (now.hour * 6) + (now.minute // 10)) % len(cycle)
+    slot = (now.hour * 4 + now.minute // 15) % len(cycle)
     return cycle[slot:] + cycle[:slot]
 
 
@@ -328,52 +332,55 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
         try:
             if slot_kind == "lunch":
                 ldata = _http_json("/api/lunch-today")
-                if req_type == "auto" and not ldata.get("is_today_board"):
+                today = now.astimezone(PRAGUE).date().isoformat()
+                if not ldata.get("is_today_board") or ldata.get("menu_date") != today:
                     continue
                 menu_date = str(ldata.get("menu_date") or now.strftime("%Y-%m-%d"))
                 rkey = f"lunch-roundup-{menu_date}"
                 if rkey in posted_keys:
                     continue
-                items = [x for x in (ldata.get("items") or []) if x.get("mains_json")]
+                items = [x for x in (ldata.get("items") or []) if x.get("mains_json") and x.get("menu_date") == today]
                 picked: list[dict[str, Any]] = []
                 seen_d: set[int] = set()
+                seen_places = set()
                 for it in items:
                     try:
                         mains = json.loads(it["mains_json"]) if isinstance(it["mains_json"], str) else it["mains_json"]
                     except Exception:
                         mains = []
                     en_mains = [m for m in (mains or []) if m.get("name_en") and m.get("price_czk")]
-                    if not en_mains:
+                    if len(en_mains) < 2 or not it.get("venue_name") or it.get("place_id") in seen_places:
                         continue
                     d_id = int(it.get("district_id") or 0)
-                    if d_id in seen_d and len(items) > 8:
+                    if d_id in seen_d or not d_id or not it.get("serving_hours"):
                         continue
+                    seen_places.add(it["place_id"])
                     seen_d.add(d_id)
                     picked.append({**it, "_parsed_mains": en_mains})
                     if len(picked) == 4:
-                        break
-                if len(picked) >= 3:
-                    valid_until = f"{menu_date}T13:30:00Z"
-                    out.append(
-                        CandidateItem(
-                            item_key=rkey,
-                            slug=rkey,
-                            title=f"Today's English Lunch Menus in Prague ({menu_date})",
-                            url=f"{SITE_ORIGIN}/lunch/",
-                            content_type="lunch",
-                            video_format="editorial_broll_roundup",
-                            kind="roundup",
-                            delivery_urgency="immediate",
-                            valid_until=valid_until,
-                            meta={"menu_date": menu_date, "places": picked},
-                        )
-                    )
+                        ends = [re.search(r"(\d{1,2}:\d\d)\s*$", p["serving_hours"]) for p in picked]
+                        if all(ends):
+                            cutoff = min(datetime.strptime(f"{today} {m[1]}", "%Y-%m-%d %H:%M").replace(tzinfo=PRAGUE) for m in ends)
+                            if cutoff > now + timedelta(minutes=20):
+                                out.append(CandidateItem(
+                                    item_key=rkey, slug=rkey if not out else rkey+"-alt",
+                                    title=f"Today's English Lunch Menus in Prague ({menu_date})",
+                                    url=f"{SITE_ORIGIN}/lunch/", content_type="lunch",
+                                    video_format="editorial_broll_roundup", kind="roundup",
+                                    delivery_urgency="immediate", valid_until=cutoff.astimezone(timezone.utc).isoformat(),
+                                    meta={"menu_date": menu_date, "places": picked}))
+                        picked, seen_d = [], set()
+                        if len(out) == 2:
+                            break
 
             elif slot_kind in ("flats", "flats_roundup"):
                 fdata = _http_json("/api/flats-active")
                 flats = [
                     f for f in (fdata.get("items") or fdata.get("flats") or [])
-                    if f.get("slug") and int(f.get("commission_czk") or 0) == 0 and int(f.get("rent_czk") or 0) > 0
+                    if f.get("slug") and f.get("commission_czk") in (0, "0") and int(f.get("rent_czk") or 0) > 0
+                    and int(f.get("deposit_czk") or 0) > 0 and f.get("layout") and not f.get("furniture_buyout_czk")
+                    and not (int(f.get("upfront_total_czk") or 0) and int(f["upfront_total_czk"]) !=
+                             sum(int(f.get(k) or 0) for k in ("rent_czk","deposit_czk","utilities_czk","energy_separate_czk")))
                 ]
                 unposted = [f for f in flats if f"flat:{f['slug']}" not in posted_keys]
                 if slot_kind == "flats":
@@ -421,7 +428,8 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                 jdata = _http_json("/api/jobs-active")
                 jobs = [
                     j for j in (jdata.get("items") or jdata.get("jobs") or [])
-                    if j.get("slug") and str(j.get("czech_level") or "none").lower() in ("none", "basic", "")
+                    if j.get("slug") and str(j.get("czech_level")).lower() == "none" and j.get("company_name")
+                    and j.get("title") and j.get("apply_url") and j.get("czech_level") is not None
                 ]
                 unposted_j = [j for j in jobs if f"job:{j['slug']}" not in posted_keys]
                 if slot_kind == "jobs":
@@ -451,15 +459,16 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                         if co_key:
                             seen_companies.add(co_key)
                         distinct_jobs.append(jb)
-                        if len(distinct_jobs) == 4:
+                        if len(distinct_jobs) == 8:
                             break
-                    if len(distinct_jobs) < 3:
-                        distinct_jobs = unposted_j[:4]
-                    if rkey not in posted_keys and len(distinct_jobs) >= 3:
+                    for start in (0, 4):
+                        group = distinct_jobs[start:start+4]
+                        if rkey in posted_keys or len(group) < 4:
+                            continue
                         out.append(
                             CandidateItem(
                                 item_key=rkey,
-                                slug=rkey,
+                                slug=rkey if not start else rkey+"-alt",
                                 title="Prague Employers Hiring in English",
                                 url=f"{SITE_ORIGIN}/jobs/",
                                 content_type="jobs",
@@ -467,28 +476,28 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                                 kind="roundup",
                                 delivery_urgency="scheduled_queue",
                                 valid_until=(now + timedelta(days=14)).strftime("%Y-%m-%dT23:59:00Z"),
-                                meta={"jobs": distinct_jobs},
+                                meta={"jobs": group},
                             )
                         )
 
             elif slot_kind == "events":
                 edata = _http_json("/api/events-upcoming")
-                now_iso = now.strftime("%Y-%m-%d")
+                def end_time(event):
+                    value = datetime.fromisoformat(event.get("ends_at") or event["starts_at"])
+                    return (value if value.tzinfo else value.replace(tzinfo=PRAGUE)).astimezone(timezone.utc)
                 raw_evts = [
                     e for e in (edata.get("items") or edata.get("events") or [])
-                    if e.get("slug") and str(e.get("ends_at") or e.get("starts_at") or "9999")[:10] >= now_iso
+                    if e.get("slug") and e.get("starts_at") and end_time(e) > now + timedelta(minutes=20)
+                    and e.get("language_tag") in ("English","EN Subtitles","No Language Barrier") and e.get("price_czk") is not None
                 ]
                 en_evts = [e for e in raw_evts if _is_english_event_title(str(e.get("title") or ""))]
-                evts = en_evts if len(en_evts) >= 4 else raw_evts
+                evts = en_evts
                 rkey = f"events-roundup-{now.strftime('%Y-%m-%d')}"
                 if rkey not in posted_keys and len(evts) >= 3:
                     ev_slices = [evts[:4]] + ([evts[4:8]] if len(evts) >= 8 else ([evts[1:5]] if len(evts) >= 5 else []))
                     for s_idx, top4_e in enumerate(ev_slices):
                         sfx = "" if s_idx == 0 else "-alt"
-                        earliest_end = min(
-                            str(e.get("ends_at") or e.get("starts_at") or (now + timedelta(days=5)).isoformat())[:10]
-                            for e in top4_e
-                        )
+                        earliest_end = min(map(end_time, top4_e))
                         out.append(
                             CandidateItem(
                                 item_key=rkey,
@@ -499,7 +508,7 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                                 video_format="editorial_broll_roundup",
                                 kind="roundup",
                                 delivery_urgency="immediate",
-                                valid_until=f"{earliest_end}T22:00:00Z",
+                                valid_until=earliest_end.isoformat(),
                                 meta={"events": top4_e},
                             )
                         )
@@ -524,6 +533,8 @@ def fetch_praguekey_candidates(posted_keys: set[str], content_type: str = "auto"
                             )
                         )
         except Exception:
+            if req_type != "auto":
+                raise
             continue
 
     return out
@@ -563,57 +574,45 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         util = int(fl.get("utilities_czk") or 0) + int(fl.get("energy_separate_czk") or 0)
         dep = int(fl.get("deposit_czk") or rent)
         all_in = rent + util
-        upfront = int(fl.get("upfront_total_czk") or (all_in + dep))
+        upfront = all_in + dep
         agency_saved = int(round(rent * 1.21))
         p_num = _district_num(fl, 2)
-        d_name = str(fl.get("district_name") or f"Prague {p_num}").strip()
-        area_spoken = _primary_area_spoken(d_name, p_num)
-        where_phrase = f"in {area_spoken}, Prague {int_to_words(p_num)}" if area_spoken else f"in Prague {int_to_words(p_num)}"
+        d_name = f"Prague {p_num}"
+        where_phrase = f"in Prague {int_to_words(p_num)}"
         layout = str(fl.get("layout") or "2+kk").strip()
         sqm = int(fl.get("sqm") or 0)
         title_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} Flat in Prague {p_num}"))
-        furn_word = "furnished" if fl.get("furnished") in (1, True, "furnished", "yes") else "unfurnished"
-        furn_art = "a" if furn_word == "furnished" else "an"
-        price_basis_label = "All-In" if util > 0 else "Base Rent"
-
-        sqm_phrase = f" covering {int_to_words(sqm)} square meters" if sqm > 0 else ""
-        if util > 0:
-            s1 = (
-                f"A direct owner has listed {furn_art} {furn_word} {_spoken_layout(layout)} {where_phrase} with zero commission. "
-                f"You get a private residential lease{sqm_phrase}, and your monthly total is {_czk_words(all_in)} all-in."
-            )
-            s2 = (
-                f"Looking at the monthly breakdown, base rent is {_czk_words(rent)} and building utilities are {_czk_words(util)} per month. "
-                f"The refundable security deposit is {_czk_words(dep)}, bringing your day-one signing cash to {_czk_words(upfront)}. "
-                f"Because you rent directly from the owner with zero commission instead of paying a Prague agency one month's rent plus twenty-one percent value-added tax, "
-                f"you keep roughly {_czk_words(agency_saved)} in your own bank account on move-in day."
-            )
-        else:
-            s1 = (
-                f"A direct owner has listed {furn_art} {furn_word} {_spoken_layout(layout)} {where_phrase} with zero commission. "
-                f"You get a private residential lease{sqm_phrase}, and your monthly base rent is {_czk_words(rent)} with metered utilities billed separately."
-            )
-            s2 = (
-                f"Looking at your move-in math, monthly base rent is {_czk_words(rent)}, building and energy meters are settled based on consumption, "
-                f"and the refundable security deposit is {_czk_words(dep)}, bringing your day-one signing cash with the owner to {_czk_words(upfront)}. "
-                f"Because you rent directly from the owner with zero commission instead of paying a Prague agency one month's rent plus twenty-one percent value-added tax, "
-                f"you keep roughly {_czk_words(agency_saved)} in your own bank account at signing."
-            )
-
-        spoken_sum = _speakify_inline_tokens(_clean_en_sentence(str(fl.get("summary_en") or ""), 210))
+        furn_word = _furnishing(fl)
+        price_basis_label = "Listed costs" if util else "Base rent"
+        size = f"You have {int_to_words(sqm)} square meters of floor space. " if sqm else ""
+        charges = (f"Allow another {_czk_words(util)} a month for the listed charges. "
+                   f"That brings the monthly figure to {_czk_words(all_in)}." if util else
+                   "Ask the owner for a breakdown of utilities. You’ll need those figures to work out your full monthly budget.")
+        s1 = (
+            f"You can rent this {_spoken_layout(layout)} {where_phrase} directly from the owner with zero commission. "
+            f"{size}Base rent is {_czk_words(rent)} a month. {charges}"
+        )
+        s2 = (
+            f"The owner asks for a refundable deposit of {_czk_words(dep)}. "
+            f"Add that to the first month’s listed costs and you get {_czk_words(upfront)}. "
+            "Keep any separate electricity bills outside that calculation until you know the monthly advance. "
+            "If you’re comparing this flat with one at the same rent through an agency, check the fee in writing. "
+            f"At one month’s rent plus twenty-one percent tax, you’d pay about {_czk_words(agency_saved)} extra."
+        )
+        furniture = f"The owner describes the apartment as {furn_word}. " if furn_word else ""
         s3 = (
-            f"{spoken_sum} "
-            "Before you transfer any deposit, you can verify the registered property owner in the Czech Land Registry using the English checklist on the listing page, "
-            "and copy a polite Czech viewing message introducing yourself to the landlord."
-        ).strip()
+            f"{furniture}At the viewing, ask which appliances you can keep and which ones belong to the current tenant. "
+            "Check the address and unit number against the lease. You can look up the registered owner in the Czech Land Registry. "
+            "Ask when you’ll get the deposit back and how you’ll settle any outstanding bills. "
+            "On move-in day, photograph the meter readings and record any damage with the owner. Keep a signed copy of that record."
+        )
         s4 = (
-            "Direct-owner flats in central Prague receive inquiries quickly once published. "
-            "Visit Prague Key dot com or open the link in bio to inspect the English lease breakdown, copy the Czech owner reply, "
-            "and turn on zero-commission flat alerts by district and budget on Telegram or Web Push."
+            "Use the link in bio to open Prague Key dot com. You can read the rental details in English and copy a Czech message to request a viewing. "
+            "Add your preferred viewing time and the date you want to move in. You can also set flat alerts for your district and budget."
         )
 
         segments = [("hook", s1), ("breakdown", s2), ("signals", s3), ("cta", s4)]
-        util_disp = f"Utilities {_czk_disp(util)}" if util > 0 else "Utilities metered separately"
+        util_disp = f"Listed charges {_czk_disp(util)}" if util > 0 else "Confirm utilities"
         unified, caps = _build_pk_captions(
             headline=f"{_czk_disp(all_in)}/mo {price_basis_label} · Zero Commission {layout} in Prague {p_num}",
             line2=f"{d_name}{f' · {sqm} sqm' if sqm else ''} · Rent {_czk_disp(rent)} · {util_disp} · Deposit {_czk_disp(dep)}",
@@ -638,13 +637,13 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             "hero_stat": f"{_czk_disp(all_in)}/mo",
             "hero_kicker": f"PRAGUE {p_num} · {layout.upper()}{f' · {sqm} SQM' if sqm else ''}",
             "hero_title": truncate_word_boundary(title_clean, 72),
-            "hero_sub": f"{d_name} · Direct Owner Listing",
+            "hero_sub": "Rent directly from the owner",
             "breakdown_kicker": "SIGNING & MONTHLY MATH",
             "breakdown_heading": "Every Crown Itemized Upfront",
             "breakdown_summary": _clean_en_sentence(str(fl.get("summary_en") or ""), 135),
             "breakdown_items": [
                 f"Monthly base rent: {_czk_disp(rent)}",
-                f"Utilities: {_czk_disp(util)}" if util > 0 else "Utilities: metered separately",
+                util_disp,
                 f"Refundable deposit: {_czk_disp(dep)}",
                 "Agency commission: Zero Commission (direct owner)",
             ],
@@ -657,7 +656,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                 "Zero Commission",
                 "Czech Reply Ready",
             ],
-            "signal_highlight_label": "TOTAL DAY-ONE SIGNING CASH",
+            "signal_highlight_label": "FIRST MONTH’S LISTED COSTS + DEPOSIT",
             "signal_highlight_value": _czk_disp(upfront),
             "signal_notes": [
                 "Polite Czech viewing message ready to copy for the owner.",
@@ -704,38 +703,39 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             sal_spoken = f"The published gross monthly pay band ranges from {_czk_words(s_min)} up to {_czk_words(s_max)}."
         elif has_sal:
             sal_disp = f"{_czk_disp(s_max or s_min)}/mo"
-            sal_spoken = f"The published monthly compensation reaches up to {_czk_words(s_max or s_min)}."
+            sal_spoken = f"Monthly pay is {'up to' if s_max else 'at least'} {_czk_words(s_max or s_min)}."
         else:
             sal_disp = "English Workplace"
-            sal_spoken = "You work in an English-speaking Prague office where Czech fluency is not required."
+            sal_spoken = "Ask the recruiter for the monthly salary range when you apply."
 
         s1 = (
-            f"{company} in Prague {int_to_words(p_num)} is hiring a {role_spoken} for its English-speaking engineering and product operations. "
+            f"You can apply in English for the {role_spoken} position at {company} in Prague {int_to_words(p_num)}. "
             f"{sal_spoken}"
         )
         s2 = (
-            f"You work {_spoken_work_mode(work_mode)} on a {contract} contract, and all day-to-day meetings, code reviews, and written documentation are conducted in English without a Czech language requirement. "
-            "Before you interview, you can plug that monthly gross figure into the free Zivno versus Employee Take-Home Calculator on Prague Key dot com to see your exact net Czech crowns after income tax, social security, and public health insurance."
+            f"You’d work {_spoken_work_mode(work_mode)} under a {contract} agreement. You don’t need to speak Czech to apply. "
+            "Ask how many days you need to spend in the office and whether you can work outside Czechia. "
+            "When you discuss pay, ask which portion you earn each month and how much depends on a bonus. "
+            "You can estimate your take-home pay on Prague Key dot com. Enter your gross monthly salary and compare what you keep after tax and insurance."
         )
         visa_raw = str(jb.get("visa_sponsorship") or "").lower()
-        if "blue" in visa_raw or "visa" in visa_raw or "employee" in visa_raw:
+        if visa_raw == "employee_or_blue_card":
             visa_line = (
-                "For international candidates relocating or transferring residency within Czechia, the employer notes support for Czech Employee Cards and E U Blue Cards on the role."
+                "If you need a Czech Employee Card or an E U Blue Card, ask which documents the employer will prepare and when you can start."
             )
         else:
             visa_line = (
-                "You apply directly on the employer's hiring page with zero recruiter middleman, and you can verify contract type and onboarding requirements in plain English before submitting your resume."
+                "If you need a work permit, ask the recruiter about sponsorship and confirm your earliest possible start date before you make plans to move."
             )
         role_sum = _speakify_inline_tokens(_clean_en_sentence(str(jb.get("summary_en") or ""), 220))
         s3 = (
             f"{role_sum} {visa_line} "
-            "On the Prague Key dot com listing page, you also see the employer's Czech company registration details, "
-            "Prague district location, and contract structure before you spend an evening tailoring your application."
+            "For your application, choose a project that matches one of those responsibilities. Explain what you personally did and how you measured your results. "
+            "Include a short example you can discuss in the interview without sharing confidential documents."
         ).strip()
         s4 = (
-            "Visit Prague Key dot com or follow the link in bio to open the direct employer application page, "
-            "compare net monthly take-home pay between an employment contract and a Czech Zivno trade license, "
-            "and turn on English-speaking Prague job alerts by role category on Telegram or Web Push."
+            "Follow the link in bio to Prague Key dot com and open the employer’s application page. Check the documents you need to send with your resume. "
+            "You can also set up English job alerts by category on Telegram or Web Push."
         )
 
         segments = [("hook", s1), ("breakdown", s2), ("signals", s3), ("cta", s4)]
@@ -770,7 +770,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             "signal_highlight_label": "DIRECT APPLICATION",
             "signal_highlight_value": "Direct Employer Link",
             "signal_notes": [
-                " Czech Employee Card / EU Blue Card noted." if ("blue" in visa_raw or "visa" in visa_raw or "employee" in visa_raw) else "Direct employer hiring portal.",
+                "Ask about Employee Card or EU Blue Card documents." if visa_raw == "employee_or_blue_card" else "Ask about work permit requirements.",
                 "Check net take-home pay in PragueKey's free Zivno vs Employee Calculator.",
             ],
             "cta_kicker": "PRAGUE ENGLISH JOBS",
@@ -824,7 +824,6 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         }
 
     # 4. Full-Depth Multi-Card Editorial Boards (`lunch`, `events`, `jobs_roundup`, `flats_roundup` — >=95s)
-    transitions = ("First on today's board", "Second", "Third", "Fourth")
     cards: list[dict[str, Any]] = []
     segments: list[tuple[str, str]] = []
 
@@ -835,7 +834,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(
             (
                 "cover",
-                f"Here are today's English lunch menus across {count_word} Prague districts, translated from Czech polední menu boards so you know exact dishes, soups, and prices before you walk in.",
+                f"Here are today's lunch menus in English for {count_word} Prague districts. You can compare the prices for each main course and check when each restaurant serves lunch.",
             )
         )
         for idx, pl in enumerate(places, 1):
@@ -846,47 +845,46 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             d_id = int(pl.get("district_id") or 1)
             soup_en = _clean_spoken_dish(str(pl.get("soup_en") or "")) if pl.get("soup_en") else ""
             soup_czk = int(pl.get("soup_czk") or 0)
-            hours_raw = str(pl.get("serving_hours") or "11:00 to 14:30").strip()
+            hours_raw = str(pl.get("serving_hours") or "").strip()
 
-            lead = transitions[idx - 1]
             if soup_en and soup_czk > 0:
                 soup_part = f"you can begin with {soup_en} for {_czk_words(soup_czk)}. "
             elif soup_en:
                 soup_part = f"daily soup on the menu is {soup_en}. "
             else:
-                soup_part = "lunch service runs during standard midday hours with EU allergen tags translated into English. "
+                soup_part = "you can choose between these main courses. "
 
             if len(mains) >= 2:
                 dish2 = _clean_spoken_dish(str(mains[1].get("name_en") or ""))
                 price2 = int(mains[1].get("price_czk") or price1)
-                second_part = f", or you can order {dish2} for {_czk_words(price2)}."
+                second_part = f". You can also order {dish2} for {_czk_words(price2)}."
             else:
-                second_part = ", served fresh during the midday weekday lunch window between eleven in the morning and half past two in the afternoon."
+                second_part = ". If you’d like soup with your meal, ask whether you pay for it separately or as part of a set menu."
 
             segments.append(
                 (
                     f"item_{idx}",
-                    f"{lead}, at {v_name} in Prague {int_to_words(d_id)}, {soup_part}"
-                    f"For your main course, the kitchen prepares {dish1} for {_czk_words(price1)}{second_part}",
+                    f"At {v_name} in Prague {int_to_words(d_id)}, {soup_part}"
+                    f"Order {dish1} for {_czk_words(price1)}{second_part}",
                 )
             )
             cards.append(
                 {
                     "rank": f"0{idx}",
                     "badge": f"PRAGUE {d_id}",
-                    "eyebrow": f"{v_name} · {hours_raw}",
+                    "eyebrow": f"{v_name} · {hours_raw}" if hours_raw else v_name,
                     "title": truncate_word_boundary(dish1[0].upper() + dish1[1:], 76),
                     "teaser_left": truncate_word_boundary(v_name, 18),
                     "teaser_right": _czk_disp(price1),
                     "metrics": [("MAIN COURSE", _czk_disp(price1)), ("DISTRICT", f"Prague {d_id}")],
-                    "summary": f"Soup: {truncate_word_boundary(soup_en[0].upper() + soup_en[1:], 92)}" if soup_en else f"Served {hours_raw} with English allergen tags.",
+                    "summary": f"{soup_en.capitalize()} · {_czk_disp(soup_czk)}" if soup_en and soup_czk else soup_en,
                 }
             )
         segments.append(
             (
                 "cta",
-                "Every weekday morning, Prague Key dot com translates fresh Czech lunch boards across all twenty-two Prague districts with dietary and EU allergen labels. "
-                "Visit Prague Key dot com or open the link in bio to check restaurants near your office or flat today.",
+                "Use the link in bio to open Prague Key dot com and choose your district. You can compare the English descriptions with the Czech names on the menu. "
+                "When you order, show the server the Czech name of the dish you picked and ask about any ingredients you need to avoid.",
             )
         )
         headline = "Today's English Lunch Menus in Prague"
@@ -897,7 +895,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
 
     elif ctype == "events":
         events = item.meta["events"][:4]
-        today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today_iso = datetime.now(PRAGUE).date().isoformat()
         count_word = int_to_words(len(events))
         segments.append(
             (
@@ -924,7 +922,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                 date_phrase = "open this week"
                 date_card = "This week"
 
-            if venue.lower().startswith("prague ") or venue.lower() == f"praha {p_num}":
+            if re.fullmatch(r"(Prague|Praha) \d+", venue, re.I):
                 where_spoken = f"in Prague {int_to_words(p_num)}"
                 eyebrow_txt = f"Prague {p_num}"
             elif venue.lower() in ev_title.lower():
@@ -934,17 +932,25 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                 where_spoken = f"at {venue} in Prague {int_to_words(p_num)}"
                 eyebrow_txt = f"{venue} · Prague {p_num}"
 
-            ev_detail = _speakify_inline_tokens(_clean_en_sentence(str(ev.get("summary_en") or ""), 190))
-            if not ev_detail:
-                ev_detail = "Organizers welcome international residents and visitors without any Czech language barrier."
-            elif len(ev_detail.split()) < 16:
-                ev_detail = f"{ev_detail} Organizers welcome English-speaking residents and visitors with no Czech fluency required."
-
-            lead = ("First up", "Second", "Third", "Fourth")[idx - 1]
+            ev_detail = {
+                "EN Subtitles": "You can follow the film with English subtitles.",
+                "English": "You can take part in English.",
+                "No Language Barrier": "You can attend without speaking Czech.",
+            }.get(ev.get("language_tag"), "Check the organizer’s programme for language details.")
+            ev_detail += " " + (
+                "Check whether you need to book a particular time or can arrive whenever you like.",
+                "If you’re meeting friends, agree on an entrance and leave time to find it.",
+                "Check whether you need to reserve a place even if you plan to pay at the door.",
+                "Allow time for the trip home and check the last tram on your route.",
+            )[idx - 1]
+            ev_title = re.sub(r"\s*\(English Subtitles[^)]*\)", "", ev_title, flags=re.I)
+            if venue.lower() not in ev_title.lower() and not re.fullmatch(r"(Prague|Praha) \d+", venue, re.I):
+                where_spoken = f"at {venue} in Prague {int_to_words(p_num)}"
+            price_phrase = price_phrase[0].upper() + price_phrase[1:]
             segments.append(
                 (
                     f"item_{idx}",
-                    f"{lead} is {ev_title} {where_spoken}, where {price_phrase} and the program is {date_phrase}. {ev_detail}",
+                    f"{ev_title} {where_spoken} is {date_phrase}. {price_phrase}. {ev_detail}",
                 )
             )
             cards.append(
@@ -956,14 +962,14 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                     "teaser_left": truncate_word_boundary(ev_title, 18),
                     "teaser_right": price_disp,
                     "metrics": [("ENTRY", price_disp), ("DATE", date_card)],
-                    "summary": _clean_en_sentence(str(ev.get("summary_en") or ""), 135),
+                    "summary": ev_detail,
                 }
             )
         segments.append(
             (
                 "cta",
-                "On Prague Key dot com, every event listing also shows exact nearest metro or tram stops, ticket booking links, and language barrier ratings so you know what to expect before heading across town. "
-                "Visit Prague Key dot com or follow the link in bio to filter upcoming English-friendly markets, concerts, exhibitions, and local gatherings by Prague district and free entry.",
+                "If you plan to visit more than one venue, compare the addresses and allow time for the trip between them. "
+                "Use the link in bio to open Prague Key dot com. Choose your district and check the organizer’s details for the event you want to attend.",
             )
         )
         headline = "Upcoming English-Friendly Events in Prague"
@@ -978,7 +984,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(
             (
                 "cover",
-                f"Here are {count_word} distinct Prague employers hiring English speakers right on their direct company portals, with no Czech fluency required for everyday work.",
+                f"You can apply in English for these jobs with {count_word} Prague employers. Compare the monthly pay and where you’ll work.",
             )
         )
         for idx, jb in enumerate(jobs, 1):
@@ -987,23 +993,23 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             comp = _strip_source_prefix(str(jb.get("company_name") or "Prague Company").strip())
             p_num = _district_num(jb, 1)
             s_min = int(jb.get("salary_min_czk") or 0)
-            s_max = int(jb.get("salary_max_czk") or s_min or 0)
+            s_max = int(jb.get("salary_max_czk") or 0)
             work_mode = str(jb.get("work_mode") or "Prague").strip()
             sal_disp = f"Up to {_czk_disp(s_max)}" if s_max > 0 else "English Office"
             if s_min > 0 and s_max > s_min:
-                pay_clause = f"paying between {_czk_words(s_min)} and {_czk_words(s_max)} per month"
+                pay_clause = f"Monthly pay ranges from {int_to_words(s_min)} to {_czk_words(s_max)}."
             elif s_max > 0:
-                pay_clause = f"paying up to {_czk_words(s_max)} per month"
+                pay_clause = f"You can earn up to {_czk_words(s_max)} per month."
             else:
-                pay_clause = "operating in English without a Czech requirement"
+                pay_clause = "Ask about the monthly salary when you apply."
 
             at_comp = "" if comp.lower()[:18] in role_spoken.lower() else f" at {comp}"
             jb_sum = _speakify_inline_tokens(_clean_en_sentence(str(jb.get("summary_en") or ""), 150))
-            lead = ("First", "Second", "Third", "Fourth")[idx - 1]
+            workplace = _spoken_work_mode(work_mode)
             segments.append(
                 (
                     f"item_{idx}",
-                    f"{lead}, you can apply for {role_spoken}{at_comp} in Prague {int_to_words(p_num)}, working {_spoken_work_mode(work_mode)} and {pay_clause}. {jb_sum}".strip(),
+                    f"You’d work {workplace} as {'an' if role_spoken[0].lower() in 'aeiou' else 'a'} {role_spoken}{at_comp}. {pay_clause} {jb_sum}".strip(),
                 )
             )
             cards.append(
@@ -1021,8 +1027,8 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(
             (
                 "cta",
-                "Before your first interview, you can also compare full-time employee versus Czech Zivno net take-home pay on Prague Key dot com. "
-                "Visit Prague Key dot com or open the link in bio for direct employer links and English job alerts.",
+                "When you compare salaries, check whether the employer includes bonuses in the figure. If you need a permit, ask about sponsorship and the start date. "
+                "Follow the link in bio to Prague Key dot com and choose a role to open the employer’s application page.",
             )
         )
         headline = f"{len(jobs)} Prague Employers Hiring in English"
@@ -1046,50 +1052,49 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             dep = int(fl.get("deposit_czk") or rent)
             all_in = rent + util
             sqm = int(fl.get("sqm") or 0)
-            furn = "furnished" if fl.get("furnished") in (1, True, "furnished", "yes") else "unfurnished"
-            f_art = "a" if furn == "furnished" else "an"
-            basis_metric = "ALL-IN MONTHLY" if util > 0 else "BASE MONTHLY"
+            furn = _furnishing(fl)
+            f_art = "an" if furn == "unfurnished" else "a"
+            basis_metric = "LISTED MONTHLY" if util > 0 else "BASE MONTHLY"
             p_num = _district_num(fl, 2)
-            d_name = str(fl.get("district_name") or f"Prague {p_num}").strip()
-            area_spoken = _primary_area_spoken(d_name, p_num)
-            where_spoken = f"in {area_spoken}, Prague {int_to_words(p_num)}" if area_spoken else f"in Prague {int_to_words(p_num)}"
+            d_name = f"Prague {p_num}"
+            where_spoken = f"in Prague {int_to_words(p_num)}"
             layout = str(fl.get("layout") or "2+kk").strip()
             t_clean = _strip_source_prefix(str(fl.get("title_en") or f"Direct {layout} in {d_name}").strip())
             sqm_bits = f" with {int_to_words(sqm)} square meters" if sqm > 0 else ""
 
             if util > 0:
                 price_detail = (
-                    f"at {_czk_words(all_in)} per month all-in, combining {_czk_words(rent)} base rent with {_czk_words(util)} for utilities and a refundable deposit of {_czk_words(dep)}."
+                    f"Base rent is {_czk_words(rent)}. With {_czk_words(util)} in listed charges, you pay {_czk_words(all_in)} per month. The deposit is {_czk_words(dep)}."
                 )
             else:
                 price_detail = (
-                    f"at {_czk_words(rent)} per month base rent with metered utilities settled separately, and a refundable deposit of {_czk_words(dep)}."
+                    f"Base rent is {_czk_words(rent)} a month. Ask about utility costs separately. The owner requests a refundable deposit of {_czk_words(dep)}."
                 )
 
-            lead = ("First", "Second", "Third", "Fourth")[idx - 1]
+            lead = ("You can rent", "You’ll also find", "You can view", "You can also rent")[idx - 1]
             segments.append(
                 (
                     f"item_{idx}",
-                    f"{lead}, an owner has listed {f_art} {furn} {_spoken_layout(layout)}{sqm_bits} {where_spoken} {price_detail}",
+                    f"{lead} {f_art} {furn} {_spoken_layout(layout)}{sqm_bits} {where_spoken}. {price_detail}",
                 )
             )
             cards.append(
                 {
                     "rank": f"0{idx}",
                     "badge": "ZERO COMMISSION",
-                    "eyebrow": f"Prague {p_num} · {d_name}",
+                    "eyebrow": d_name,
                     "title": truncate_word_boundary(t_clean, 74),
                     "teaser_left": f"P{p_num} {layout.upper()}",
                     "teaser_right": f"{_czk_disp(all_in)}/mo",
                     "metrics": [(basis_metric, f"{_czk_disp(all_in)}/mo"), ("COMMISSION", "Zero Commission")],
-                    "summary": _clean_en_sentence(str(fl.get("summary_en") or ""), 135),
+                    "summary": f"Base rent {_czk_disp(rent)} · Deposit {_czk_disp(dep)}",
                 }
             )
         segments.append(
             (
                 "cta",
-                "Each listing on Prague Key dot com gives you an itemized signing-cash total, Czech Land Registry owner verification steps, and a polite Czech viewing message ready to copy. "
-                "Visit Prague Key dot com or open the link in bio and turn on zero-commission flat alerts on Telegram or Web Push.",
+                "To compare what you’ll need when you sign, add the deposit to the first month’s listed costs. Confirm any separate electricity or gas bills with the owner. "
+                "Open Prague Key dot com through the link in bio and copy a Czech message to arrange a viewing.",
             )
         )
         headline = f"{len(flats)} Direct-Owner Prague Flats With Zero Commission"
@@ -1099,6 +1104,8 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         pexels_q = PRAGUE_PEXELS
 
     teaser_summary = " · ".join(f"{c['teaser_left']} ({c['teaser_right']})" for c in cards)
+    if len(teaser_summary) > 126:
+        teaser_summary = " · ".join(f"{c['rank']}: {c['teaser_right']}" for c in cards)
     unified, caps = _build_pk_captions(
         headline=headline,
         line2=teaser_summary,
@@ -1142,6 +1149,11 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
 def _validate_praguekey_bundle(bundle: dict[str, Any]) -> list[str]:
     errs: list[str] = []
     vo = str(bundle.get("voiceover_script") or "")
+    if bundle.get("content_type") == "lunch" and not vo.startswith("Here are today's"):
+        errs.append("Lunch must open with today's menu")
+    if bundle.get("files", {}).get("video_mp4") and bundle.get("valid_until"):
+        if datetime.fromisoformat(bundle["valid_until"]) <= datetime.now(timezone.utc):
+            errs.append("Expired before delivery")
     if re.search(r"\bCZK\b", vo):
         errs.append("Voiceover contains raw 'CZK' ticker instead of spoken 'Czech crowns'")
     if re.search(r"\b\d\+kk\b", vo, re.IGNORECASE):
@@ -1217,10 +1229,16 @@ PROFILE = ProjectProfile(
         max_duration_sec=168.0,
         custom_validator=_validate_praguekey_bundle,
         ai_rubric_instructions=(
-            "VALID PRAGUEKEY CONTENT TYPES (approve 4-5 when factual, natural, >=210 words, and zero-personification):\n"
+            "Read the script as speech. Require natural clauses, varied transitions and one clear next action. "
+            "Reject awkward fragments, repeated sentence templates, unnecessary pauses and unsupported promises. "
+            "For flats, compare furnishing and district against the title and recompute the listed subtotal. "
+            "A deposit is not monthly rent. Never infer zero utilities. For jobs, distinguish salary bounds "
+            "and work location from office address. For lunch require the opening Here are today's and check "
+            "each restaurant separately. For events distinguish subtitles from spoken language. "
+            "For calculators distinguish illustrative inputs from the viewer's own circumstances.\n"
             "- Zero-commission Prague flats (4-scene or 4-flat board), English Prague jobs, today's English lunch menus, upcoming events, and free statutory calculators.\n"
             "- Note: When a roundup caption lists 4 items in compact summary form while the 90s+ voiceover explains additional context (deposits, soups, second main courses, or agency-fee savings), that extra spoken depth is REQUIRED and must NOT be penalized as a caption mismatch.\n"
-            "STRICT REJECTION DEFECTS (score 1-3 ONLY if present):\n"
+            "Also reject the following defects:\n"
             "1. Disclosing upstream Czech scraped portals (bezrealitky, sreality, realingo, menicka, etc.) or tech stack (Cloudflare, Astro, D1).\n"
             "2. Raw unexpanded 'CZK' or '+kk' left in voiceover_script, or saying 'zero Czech crowns' instead of 'zero commission'.\n"
             "3. Mid-word truncation, missing 'Prague Key dot com' spoken CTA, inanimate personification ('the flat sits'), or mentioning WhatsApp."

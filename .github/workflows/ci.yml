@@ -19,5 +19,6 @@ jobs:
       - name: Run static undefined-name check & unit test suite
         run: |
           python3 -m pip install --quiet pyflakes
-          python3 -m pyflakes factory.py core projects tests
+          python3 -m pyflakes burnin.py factory.py core projects tests
+          node --test tests/cron.test.mjs
           python3 -m unittest discover -s tests -v
