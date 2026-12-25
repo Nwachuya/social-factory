@@ -214,6 +214,11 @@
         "url": "https://praguekey.com/lunch/",
         "kind": "lunch:editorial_broll_roundup",
         "posted_at": "2026-12-25T10:08:42.826760+00:00"
+      },
+      "test:51768990148:flat:realingo-24846138-bartolomejska-2-kk": {
+        "url": "https://praguekey.com/flats/realingo-24846138-bartolomejska-2-kk/",
+        "kind": "flats:editorial_broll_4scene",
+        "posted_at": "2026-12-25T10:22:11.447115+00:00"
       }
     }
   },
@@ -226,11 +231,19 @@
         "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0CVDJSGZGT/praguekey_lunch-roundup-2026-12-23-test-51767076425.mp4",
         "source": "lunch-roundup-2026-12-23",
         "seconds": 127.1
+      },
+      {
+        "type": "flats",
+        "run": "51768990148",
+        "file": "F0D07PKEAFK",
+        "url": "https://sluxia.slack.com/files/U0CS56WNFG9/F0D07PKEAFK/praguekey_flat-24846138-bartolomejska-2-kk-test-51768990148.mp4",
+        "source": "flat-24846138-bartolomejska-2-kk",
+        "seconds": 104.32
       }
     ],
     "resets": 13,
-    "cursor": 1,
-    "last_run": "51767076425",
+    "cursor": 2,
+    "last_run": "51768990148",
     "status": "verified"
   }
 }
