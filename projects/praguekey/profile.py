@@ -1236,11 +1236,11 @@ PROFILE = ProjectProfile(
     active_platforms=("telegram", "instagram", "facebook", "x", "linkedin"),
     supported_content_types=("flats", "jobs", "lunch", "events", "tools"),
     domain_pronunciations={
-        "praguekey.com": "Prague Key dot com",
-        "PragueKey": "Prague Key",
+        "praguekey.com": "PragueKey dot com",
+        "Prague Key": "PragueKey",
         "Živno": "Zivno",
     },
-    cta_hint_tokens=("prague key dot com", "link in bio"),
+    cta_hint_tokens=("praguekey dot com", "link in bio"),
     visuals=PK_VISUALS,
     web_flow=WebFlowConfig(
         hero_selector="main h1, h1",
