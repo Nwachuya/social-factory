@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "last_project": "praguekey",
+  "last_project": "openittenders",
   "posted": {
     "openittenders": {
       "uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e": {
@@ -22,6 +22,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-gnss-simulator-hardware-software-and-on-going-1a118b77/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2026-12-25T00:26:55.215090+00:00"
+      },
+      "uk-cf-gb-gb-middlesbrough-curriculum-management-system-a06afe0f": {
+        "url": "https://openittenders.com/tender/uk-cf-gb-gb-middlesbrough-curriculum-management-system-a06afe0f/",
+        "kind": "tenders:editorial_broll_4scene",
+        "posted_at": "2026-12-25T00:57:27.829047+00:00"
       }
     },
     "praguekey": {
