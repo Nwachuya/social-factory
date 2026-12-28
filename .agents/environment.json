@@ -1,0 +1,3 @@
+{
+  "install": "bash -e -c 'if ! command -v ffmpeg >/dev/null 2>&1; then (sudo apt-get update -qq && DEBIAN_FRONTEND=noninteractive sudo apt-get install -y -qq ffmpeg) || echo \"Skipping ffmpeg install (offline or unavailable)\"; fi; missing=(); for pkg in pyflakes playwright edge-tts faster-whisper; do python3 -m pip show \"$pkg\" >/dev/null 2>&1 || missing+=(\"$pkg\"); done; if [ ${#missing[@]} -gt 0 ]; then python3 -m pip install --quiet --retries 1 --timeout 5 \"${missing[@]}\" || echo \"Skipping pip install for ${missing[*]} (offline or unavailable)\"; fi; node --test tests/cron.test.mjs && python3 -m unittest discover -s tests'"
+}
