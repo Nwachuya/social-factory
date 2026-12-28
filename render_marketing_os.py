@@ -611,6 +611,7 @@ def render_prepared_bundle(bundle: dict[str, Any], out_dir: Path) -> dict[str, A
 
     gen_key = re.sub(r"[^A-Za-z0-9_-]+", "_", str(bundle.get("generation_key") or slug))
     master_mp4 = out_dir / f"{gen_key}_master.mp4"
+    voiceover_mp3 = out_dir / f"{gen_key}_voiceover.mp3"
     cover_png = out_dir / f"{gen_key}_cover.png"
     captions_srt = out_dir / f"{gen_key}_captions.srt"
 
@@ -619,6 +620,7 @@ def render_prepared_bundle(bundle: dict[str, Any], out_dir: Path) -> dict[str, A
         timings, all_words, master_mp3, audio_dur = asyncio.run(
             _synthesize_calibrated_take(segments, tmp, end_hold_sec=end_hold_sec)
         )
+        voiceover_mp3.write_bytes(master_mp3.read_bytes())
         total_sec = round(min(119.6, max(90.4, audio_dur + end_hold_sec)), 2)
 
         chunks = [
@@ -740,12 +742,34 @@ def render_prepared_bundle(bundle: dict[str, Any], out_dir: Path) -> dict[str, A
 
     return {
         "master_mp4": str(master_mp4),
+        "voiceover_mp3": str(voiceover_mp3),
         "cover_png": str(cover_png),
         "captions_srt": str(captions_srt),
         "measured_seconds": round(measured_dur, 2),
         "whisper_transcript": transcript,
         "word_count": len(all_words),
     }
+
+
+def upload_to_drive_resumable_uri(session_uri: str, file_path: Path, mime_type: str) -> dict[str, Any]:
+    """Upload raw binary bytes directly to a folder-scoped Google Drive resumable session URI."""
+    u = urllib.parse.urlparse(session_uri)
+    if u.scheme != "https" or u.hostname != "www.googleapis.com" or not u.path.startswith("/upload/drive/v3/files"):
+        raise ValueError(f"Rejected non-Drive upload URI host/path: {u.hostname}{u.path}")
+    payload = file_path.read_bytes()
+    req = urllib.request.Request(
+        session_uri,
+        data=payload,
+        method="PUT",
+        headers={
+            "Content-Type": mime_type,
+            "Content-Length": str(len(payload)),
+            "User-Agent": "MarketingOS-RenderOnly/1.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        raw = resp.read().decode("utf-8", errors="ignore").strip()
+        return json.loads(raw) if raw else {}
 
 
 def _github_api_json(url: str, token: str, *, method: str = "GET", body: bytes | None = None, content_type: str = "application/json") -> dict[str, Any]:
@@ -859,10 +883,34 @@ def main(argv: list[str] | None = None) -> int:
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
     callback_url = str(envelope.get("callback_url") or os.environ.get("CALLBACK_URL") or "").strip()
+    drive_uris = envelope.get("drive_upload_uris") if isinstance(envelope.get("drive_upload_uris"), dict) else {}
 
+    drive_files: dict[str, Any] = {}
     staged: list[dict[str, Any]] = []
     cb_resp: dict[str, Any] | None = None
-    if repo and gh_token and callback_url:
+
+    if drive_uris.get("mp4") and drive_uris.get("mp3") and drive_uris.get("png") and drive_uris.get("srt"):
+        drive_files["mp4"] = upload_to_drive_resumable_uri(str(drive_uris["mp4"]), Path(rendered["master_mp4"]), "video/mp4")
+        drive_files["mp3"] = upload_to_drive_resumable_uri(str(drive_uris["mp3"]), Path(rendered["voiceover_mp3"]), "audio/mpeg")
+        drive_files["png"] = upload_to_drive_resumable_uri(str(drive_uris["png"]), Path(rendered["cover_png"]), "image/png")
+        drive_files["srt"] = upload_to_drive_resumable_uri(str(drive_uris["srt"]), Path(rendered["captions_srt"]), "text/plain; charset=utf-8")
+        if callback_url:
+            cb_payload = {
+                "callback_token": str(envelope.get("callback_token") or ""),
+                "content_id": str(envelope.get("content_id") or ""),
+                "product_id": str(envelope.get("product_id") or ""),
+                "week_start": str(envelope.get("week_start") or ""),
+                "drive_folder_id": str(bundle.get("drive_folder_id") or ""),
+                "generation_key": str(bundle.get("generation_key") or ""),
+                "measured_seconds": rendered["measured_seconds"],
+                "whisper_transcript": rendered["whisper_transcript"],
+                "master_drive_id": str(drive_files["mp4"].get("id") or ""),
+                "audio_drive_id": str(drive_files["mp3"].get("id") or ""),
+                "cover_drive_id": str(drive_files["png"].get("id") or ""),
+                "captions_drive_id": str(drive_files["srt"].get("id") or ""),
+            }
+            cb_resp = notify_make_callback(callback_url, cb_payload)
+    elif repo and gh_token and callback_url:
         staged = stage_assets_on_private_release(
             repo,
             gh_token,
@@ -890,7 +938,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         cb_resp = notify_make_callback(callback_url, cb_payload)
 
-    print(json.dumps({"ok": True, "rendered": rendered, "staged": staged, "callback": cb_resp}, indent=2))
+    print(json.dumps({"ok": True, "rendered": rendered, "drive_files": drive_files, "staged": staged, "callback": cb_resp}, indent=2))
     return 0
 
 
