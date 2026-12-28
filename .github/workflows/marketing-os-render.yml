@@ -1,0 +1,47 @@
+name: Marketing OS Render-Only Worker (Zero External AI Calls)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prepared_bundle:
+        description: "Marketing OS render-only base64url payload (pre-approved 4-scene JSON + scoped Google Drive upload URIs)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  render-marketing-os:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip & faster-whisper HuggingFace model
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: sf-py312-whisper-v1
+
+      - name: Install ffmpeg, Playwright, edge-tts & faster-whisper
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python3 -m pip install --upgrade pip playwright edge-tts faster-whisper pyflakes
+          python3 -m playwright install --with-deps chromium
+
+      - name: Render 1080x1920 MP4 (Zero External AI Calls), Stream to Google Drive & Notify Make
+        env:
+          PREPARED_BUNDLE: ${{ inputs.prepared_bundle }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: |
+          python3 -m pyflakes render_marketing_os.py
+          python3 -m unittest tests/test_render_marketing_os.py
+          python3 render_marketing_os.py
