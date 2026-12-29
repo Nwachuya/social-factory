@@ -742,13 +742,13 @@ def build_domain_instrument_html(
 {INSTITUTIONAL_FONTS}
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  html, body {{ width: 450px; height: 800px; overflow: hidden; background: {bcfg['bg']}; color: {bcfg['ink']}; font-family: 'Schibsted Grotesk', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }}
-  .stage {{ width: 450px; height: 800px; padding: 36px 28px 26px; display: flex; flex-direction: column; justify-content: space-between; }}
+  html, body {{ width: 1080px; height: 1920px; overflow: hidden; background: {bcfg['bg']}; color: {bcfg['ink']}; font-family: 'Schibsted Grotesk', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }}
+  .stage {{ position: relative; width: 450px; height: 800px; transform: scale(2.4); transform-origin: 0 0; padding: 36px 28px 26px; display: flex; flex-direction: column; justify-content: space-between; background: {bcfg['bg']}; }}
   .masthead {{ display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid {bcfg['border']}; }}
   .brand {{ font-family: 'Newsreader', Georgia, serif; font-size: 18px; font-weight: 700; color: {bcfg['ink']}; }}
   .dom {{ font-family: 'Red Hat Mono', monospace; font-size: 12px; font-weight: 600; color: {bcfg['accent']}; }}
   .main-area {{ flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 72px; }}
-  .caption-zone {{ position: fixed; left: 22px; right: 22px; bottom: 58px; height: 72px; display: flex; align-items: center; justify-content: center; text-align: center; z-index: 20; pointer-events: none; }}
+  .caption-zone {{ position: absolute; left: 22px; right: 22px; bottom: 58px; height: 72px; display: flex; align-items: center; justify-content: center; text-align: center; z-index: 20; pointer-events: none; }}
   .caption-text {{ display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; font-size: 20px; font-weight: 800; line-height: 1.25; text-shadow: {cap_shadow}; }}
   .kw {{ color: {kw_dim}; }} .kw.spoken {{ color: {kw_spoken}; }} .kw.active {{ color: {bcfg['accent']}; }}
   .footer {{ display: flex; align-items: center; justify-content: space-between; padding-top: 11px; border-top: 1px solid {bcfg['border']}; font-size: 12px; font-weight: 700; color: {bcfg['muted']}; }}
@@ -790,7 +790,7 @@ def _record_html_segment(browser: Any, stage_html: str, seg_sec: float, tmp: Pat
     html_path.write_text(stage_html, encoding="utf-8")
 
     if cover_out is not None:
-        c_ctx = browser.new_context(viewport={"width": 450, "height": 800}, device_scale_factor=2.4)
+        c_ctx = browser.new_context(viewport={"width": 1080, "height": 1920}, device_scale_factor=1)
         c_page = c_ctx.new_page()
         c_page.goto(html_path.as_uri(), wait_until="domcontentloaded", timeout=30000)
         try:
@@ -805,8 +805,8 @@ def _record_html_segment(browser: Any, stage_html: str, seg_sec: float, tmp: Pat
     vid_dir = tmp / f"vid_{name}"
     vid_dir.mkdir(parents=True, exist_ok=True)
     ctx = browser.new_context(
-        viewport={"width": 450, "height": 800},
-        device_scale_factor=2.4,
+        viewport={"width": 1080, "height": 1920},
+        device_scale_factor=1,
         record_video_dir=str(vid_dir),
         record_video_size={"width": 1080, "height": 1920},
     )
@@ -874,16 +874,18 @@ def _record_live_browser_segment(
 
     vid_dir = tmp / f"vid_{name}"
     vid_dir.mkdir(parents=True, exist_ok=True)
+    # Match viewport (450x800) == record_video_size (450x800) with device_scale_factor=1 so Chromium
+    # screencast captures 100% full-bleed mobile layout with zero gray padding, then ffmpeg Lanczos scales to 1080x1920.
     ctx = browser.new_context(
         viewport={"width": 450, "height": 800},
-        device_scale_factor=2.4,
+        device_scale_factor=1,
         locale="en-US",
         user_agent=(
             "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
             "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
         ),
         record_video_dir=str(vid_dir),
-        record_video_size={"width": 1080, "height": 1920},
+        record_video_size={"width": 450, "height": 800},
     )
     t0 = time.monotonic()
     page = ctx.new_page()
@@ -935,7 +937,14 @@ def _record_live_browser_segment(
     page.wait_for_timeout(450)
 
     if cover_out is not None:
-        page.screenshot(path=str(cover_out), type="png")
+        raw_cover = tmp / "cover_raw_450.png"
+        page.screenshot(path=str(raw_cover), type="png")
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(raw_cover), "-vf", f"scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:flags=lanczos", str(cover_out)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     page.add_style_tag(
         content=f"""
@@ -957,8 +966,9 @@ def _record_live_browser_segment(
             position: fixed; left: 18px; right: 18px; bottom: 52px;
             z-index: 2147483644; pointer-events: none; text-align: center;
             font-family: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
-            font-size: 20.5px; font-weight: 800; line-height: 1.28; color: #FFFFFF;
-            text-shadow: 0 2px 12px rgba(0,0,0,0.94), 0 1px 4px rgba(0,0,0,0.98), 0 0 18px rgba(0,0,0,0.82);
+            font-size: 21px; font-weight: 800; line-height: 1.28; color: #FFFFFF;
+            -webkit-text-stroke: 3.5px #0B0F17; paint-order: stroke fill;
+            text-shadow: 0 2px 5px rgba(0,0,0,0.45);
         }}
         #sfKaraoke .sf-act {{ color: {accent_hex}; }}
         #sfSelectMenu {{
@@ -1228,6 +1238,36 @@ def _record_live_browser_segment(
     return norm_mp4
 
 
+def assert_fullbleed_mp4(mp4_path: Path, measured_dur: float) -> None:
+    """Reject any MP4 whose lower-right quadrant (x>=500, y>=900) is uniform screencast padding."""
+    probe_times = [round(max(0.5, measured_dur * frac), 2) for frac in (0.22, 0.74)]
+    for ts in probe_times:
+        raw = subprocess.run(
+            [
+                "ffmpeg", "-v", "error",
+                "-ss", f"{ts:.2f}",
+                "-i", str(mp4_path),
+                "-frames:v", "1",
+                "-vf", "crop=540:960:500:900,format=gray",
+                "-f", "rawvideo",
+                "pipe:1",
+            ],
+            capture_output=True,
+            check=True,
+        ).stdout
+        if len(raw) < 540 * 960:
+            raise RuntimeError(f"Full-bleed check at {ts}s extracted incomplete frame ({len(raw)} bytes)")
+        # Count pixels differing by >=10 luma levels from the corner background sample
+        bg = raw[-1]
+        varied = sum(1 for b in raw[::4] if abs(b - bg) >= 10)
+        total_sampled = len(raw) // 4
+        if varied < max(120, int(total_sampled * 0.0025)):
+            raise RuntimeError(
+                f"Full-bleed gate failed at t={ts}s: lower-right 1080x1920 quadrant looks like uniform padding "
+                f"(varied={varied}/{total_sampled})"
+            )
+
+
 def render_prepared_bundle(bundle: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     """Render master.mp4 (1080x1920 30fps, 90-120s), voiceover.mp3, cover.png, and captions.srt
     using the product's dedicated visual engine and real live website."""
@@ -1384,6 +1424,7 @@ def render_prepared_bundle(bundle: dict[str, Any], out_dir: Path) -> dict[str, A
     ok_f0, msg_f0 = check_frame0_not_blank(master_mp4)
     if not ok_f0:
         raise RuntimeError(msg_f0)
+    assert_fullbleed_mp4(master_mp4, measured_dur)
 
     transcript = transcribe_mp4_audio(master_mp4) or ""
     if not transcript.strip():

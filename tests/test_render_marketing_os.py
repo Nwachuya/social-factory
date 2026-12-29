@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 import os
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import render_marketing_os as rmo
 
@@ -83,6 +88,31 @@ class TestBespokeMarketingOSRenderers(unittest.TestCase):
         bad["renderer_ai_calls_allowed"] = True
         with self.assertRaises(ValueError):
             rmo.validate_prepared_bundle(bad)
+
+    def test_fullbleed_gate_and_viewport_screencast_parity(self) -> None:
+        # Ensure Playwright screencast contexts never mix 450x800 viewport with 1080x1920 record_video_size
+        src_live = inspect.getsource(rmo._record_live_browser_segment)
+        src_html = inspect.getsource(rmo._record_html_segment)
+        self.assertIn('record_video_size={"width": 450, "height": 800}', src_live)
+        self.assertIn("device_scale_factor=1", src_live)
+        self.assertIn('viewport={"width": 1080, "height": 1920}', src_html)
+        self.assertIn('record_video_size={"width": 1080, "height": 1920}', src_html)
+
+        if shutil.which("ffmpeg"):
+            with tempfile.TemporaryDirectory() as td:
+                padded = Path(td) / "padded.mp4"
+                subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=#F2F2F2:s=1080x1920:d=2",
+                        "-vf", "drawbox=x=0:y=0:w=450:h=800:color=#111827@1:t=fill",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(padded),
+                    ],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                with self.assertRaises(RuntimeError):
+                    rmo.assert_fullbleed_mp4(padded, 2.0)
 
 
 if __name__ == "__main__":
