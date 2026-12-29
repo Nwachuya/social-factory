@@ -952,6 +952,27 @@ def _record_live_browser_segment(
 
     page.evaluate(
         """(chunks) => {
+            window.__FIND_EL = (rawSel) => {
+                if (!rawSel) return null;
+                for (const part of String(rawSel).split(',').map(s => s.trim()).filter(Boolean)) {
+                    const hm = part.match(/^([a-zA-Z0-9_.*#\\[\\]='"-]*):has-text\\((['"])([\\s\\S]*?)\\2\\)$/i);
+                    if (hm) {
+                        const base = (hm[1] || '*').trim() || '*';
+                        const needle = (hm[3] || '').trim().toLowerCase();
+                        try {
+                            for (const cand of document.querySelectorAll(base)) {
+                                if ((cand.textContent || '').toLowerCase().includes(needle)) return cand;
+                            }
+                        } catch (e) {}
+                        continue;
+                    }
+                    try {
+                        const found = document.querySelector(part);
+                        if (found) return found;
+                    } catch (e) {}
+                }
+                return null;
+            };
             const cur = document.createElement('div');
             cur.id = 'sfCursor';
             cur.innerHTML = `<svg viewBox="0 0 28 28" width="36" height="36" xmlns="http://www.w3.org/2000/svg"><path d="M4 2 L4 23 L9.8 17.8 L13.8 26 L17.1 24.4 L13.1 16.2 L21 16.2 Z" fill="#ffffff" stroke="#111111" stroke-width="2" stroke-linejoin="round"/></svg>`;
@@ -1018,7 +1039,7 @@ def _record_live_browser_segment(
             continue
         found_info = page.evaluate(
             """(sel) => {
-                const el = document.querySelector(sel);
+                const el = window.__FIND_EL(sel);
                 if (!el) return null;
                 const r = el.getBoundingClientRect();
                 return { tag: el.tagName, type: (el.type || '').toLowerCase(), absY: Math.round(r.top + window.scrollY) };
@@ -1031,7 +1052,7 @@ def _record_live_browser_segment(
         if found_info["tag"] == "SELECT":
             page.evaluate(
                 """({sel, val}) => {
-                    const el = document.querySelector(sel);
+                    const el = window.__FIND_EL(sel);
                     const cur = document.getElementById('sfCursor');
                     const rip = document.getElementById('sfRipple');
                     const menu = document.getElementById('sfSelectMenu');
@@ -1056,7 +1077,7 @@ def _record_live_browser_segment(
             _wait(1.0)
             page.evaluate(
                 """(sel) => {
-                    const el = document.querySelector(sel);
+                    const el = window.__FIND_EL(sel);
                     const menu = document.getElementById('sfSelectMenu');
                     const cur = document.getElementById('sfCursor');
                     const rip = document.getElementById('sfRipple');
@@ -1082,7 +1103,7 @@ def _record_live_browser_segment(
         else:
             page.evaluate(
                 """({sel, val}) => {
-                    const el = document.querySelector(sel);
+                    const el = window.__FIND_EL(sel);
                     const cur = document.getElementById('sfCursor');
                     const rip = document.getElementById('sfRipple');
                     if (!el) return;
@@ -1108,7 +1129,7 @@ def _record_live_browser_segment(
         page.evaluate(
             """(ctaSel) => {
                 const maxS = Math.max(0, document.body.scrollHeight - window.innerHeight);
-                const el = document.querySelector(ctaSel);
+                const el = window.__FIND_EL(ctaSel);
                 if (!el) return Math.min(480, maxS);
                 const absY = el.getBoundingClientRect().top + window.scrollY;
                 return Math.min(maxS, Math.max(0, Math.round(absY - window.innerHeight * 0.52)));
@@ -1136,7 +1157,7 @@ def _record_live_browser_segment(
     # Glide cursor onto CTA control and pulse click ripple
     page.evaluate(
         """(ctaSel) => {
-            const el = document.querySelector(ctaSel);
+            const el = window.__FIND_EL(ctaSel);
             const cur = document.getElementById('sfCursor');
             const rip = document.getElementById('sfRipple');
             if (!el || !cur) return;
