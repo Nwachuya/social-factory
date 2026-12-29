@@ -555,9 +555,20 @@ def build_domain_instrument_html(
 
     if engine == "diliguard_checkout_sim":
         cart_item = str(dv.get("cart_item") or rows[0]["primary"] or "Merino Travel Hoodie · Slate (L)")
-        subtotal = str(dv.get("subtotal") or "$120.00")
+        subtotal = str(dv.get("subtotal") or "160 USD")
         promo_code = str(dv.get("promo_code") or "WELCOME25")
-        promo_discount = str(dv.get("promo_discount") or "-$30.00")
+        promo_discount = str(dv.get("promo_discount") or "-40 USD")
+        if not promo_discount.startswith("-"):
+            promo_discount = "-" + promo_discount
+        # Compute pre-Soft-Mode discounted total when numeric amounts exist (e.g. 160 - 40 = 120 USD)
+        sub_m = re.search(r"(\d+(?:\.\d+)?)", subtotal)
+        dis_m = re.search(r"(\d+(?:\.\d+)?)", promo_discount)
+        if sub_m and dis_m:
+            diff_v = max(0.0, float(sub_m.group(1)) - float(dis_m.group(1)))
+            diff_s = str(int(diff_v)) if diff_v.is_integer() else f"{diff_v:.2f}"
+            pre_total = subtotal.replace(sub_m.group(1), diff_s, 1)
+        else:
+            pre_total = subtotal
         soft_notice = str(
             dv.get("soft_notice")
             or "First-order code already used at this delivery household. Regular checkout remains open."
@@ -567,20 +578,20 @@ def build_domain_instrument_html(
           <div style="font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:{bcfg['accent']};margin-bottom:8px;">Shopify Checkout · Soft Mode Protection</div>
           <h1 style="font-family:'Schibsted Grotesk',sans-serif;font-size:26px;line-height:1.16;font-weight:800;margin-bottom:18px;color:{bcfg['ink']};">{html.escape(hook_head)}</h1>
 
-          <div style="border-top:1px solid {bcfg['border']};padding:14px 0;display:flex;justify-content:space-between;align-items:baseline;">
+          <div style="border-top:1px solid {bcfg['border']};padding:14px 0;display:flex;justify-content:space-between;align-items:baseline;gap:14px;">
             <div>
               <div style="font-size:15.5px;font-weight:700;color:{bcfg['ink']};">{html.escape(cart_item)}</div>
               <div style="font-size:13.5px;color:{bcfg['muted']};margin-top:3px;">Household alias match across 90-day store ledger</div>
             </div>
-            <div style="font-family:'Red Hat Mono',monospace;font-size:16px;font-weight:700;color:{bcfg['ink']};">{html.escape(subtotal)}</div>
+            <div style="font-family:'Red Hat Mono',monospace;font-size:16px;font-weight:700;color:{bcfg['ink']};white-space:nowrap;flex-shrink:0;">{html.escape(subtotal)}</div>
           </div>
 
-          <div id="promoRow" style="border-top:1px solid {bcfg['border']};padding:14px 0;display:flex;justify-content:space-between;align-items:center;transition:opacity 0.35s ease;">
+          <div id="promoRow" style="border-top:1px solid {bcfg['border']};padding:14px 0;display:flex;justify-content:space-between;align-items:center;gap:14px;transition:opacity 0.35s ease;">
             <div>
               <div id="promoTag" style="font-family:'Red Hat Mono',monospace;font-size:15px;font-weight:700;color:{bcfg['accent']};">{html.escape(promo_code)}</div>
               <div id="promoState" style="font-size:13.5px;color:{bcfg['muted']};margin-top:3px;">Checking household redemption history</div>
             </div>
-            <div id="promoVal" style="font-family:'Red Hat Mono',monospace;font-size:16px;font-weight:700;color:{bcfg['accent']};">{html.escape(promo_discount)}</div>
+            <div id="promoVal" style="font-family:'Red Hat Mono',monospace;font-size:16px;font-weight:700;color:{bcfg['accent']};white-space:nowrap;flex-shrink:0;">{html.escape(promo_discount)}</div>
           </div>
 
           <div id="softNotice" style="opacity:0;transform:translateY(8px);transition:all 0.4s ease;border-top:1px solid {bcfg['border']};padding:14px 0;">
@@ -588,12 +599,12 @@ def build_domain_instrument_html(
             <div style="font-size:14px;line-height:1.45;color:{bcfg['muted']};">{html.escape(soft_notice)}</div>
           </div>
 
-          <div style="border-top:2px solid {bcfg['ink']};border-bottom:1px solid {bcfg['border']};padding:16px 0;display:flex;justify-content:space-between;align-items:baseline;margin-top:6px;">
+          <div style="border-top:2px solid {bcfg['ink']};border-bottom:1px solid {bcfg['border']};padding:16px 0;display:flex;justify-content:space-between;align-items:baseline;gap:14px;margin-top:6px;">
             <div>
               <div style="font-size:16px;font-weight:800;color:{bcfg['ink']};">Checkout Total</div>
               <div id="totSub" style="font-size:13px;color:{bcfg['muted']};margin-top:2px;">Before Soft Mode household check</div>
             </div>
-            <div id="totVal" style="font-family:'Red Hat Mono',monospace;font-size:24px;font-weight:700;color:{bcfg['ink']};">{html.escape(subtotal)}</div>
+            <div id="totVal" style="font-family:'Red Hat Mono',monospace;font-size:24px;font-weight:700;color:{bcfg['ink']};white-space:nowrap;flex-shrink:0;">{html.escape(pre_total)}</div>
           </div>
         </div>
         <script>
@@ -604,11 +615,13 @@ def build_domain_instrument_html(
               const st = document.getElementById('promoState');
               const sn = document.getElementById('softNotice');
               const ts = document.getElementById('totSub');
+              const tv = document.getElementById('totVal');
               if (tag) tag.style.textDecoration = 'line-through';
-              if (val) {{ val.textContent = '$0.00'; val.style.color = '{bcfg['muted']}'; }}
+              if (val) {{ val.textContent = '0 USD'; val.style.color = '{bcfg['muted']}'; }}
               if (st) st.textContent = 'Removed in Soft Mode (repeat household claim)';
               if (sn) {{ sn.style.opacity = '1'; sn.style.transform = 'translateY(0)'; }}
               if (ts) {{ ts.textContent = 'Full retail margin preserved'; ts.style.color = '{bcfg['signal']}'; }}
+              if (tv) tv.textContent = {json.dumps(subtotal)};
             }}
           }};
         </script>
@@ -784,6 +797,7 @@ def _record_html_segment(browser: Any, stage_html: str, seg_sec: float, tmp: Pat
             c_page.evaluate("() => document.fonts.ready")
         except Exception:
             pass
+        c_page.evaluate("() => { document.querySelectorAll('.md-ln, .wf-node, .ldg-row').forEach(e => e.style.opacity = '1'); }")
         c_page.wait_for_timeout(450)
         c_page.screenshot(path=str(cover_out), type="png")
         c_ctx.close()
@@ -896,19 +910,29 @@ def _record_live_browser_segment(
             pass
     page.evaluate(
         """() => {
+            const dismissTexts = ['reject non-essential', 'decline', 'essential only', 'reject all', 'accept all', 'accept cookies', 'accept', 'got it', '×', '✕'];
             for (const b of document.querySelectorAll('button, a')) {
                 const t = (b.textContent || '').trim().toLowerCase();
-                if (['decline', 'essential only', 'reject all', 'accept cookies', 'got it'].includes(t)) {
+                const al = (b.getAttribute('aria-label') || '').trim().toLowerCase();
+                const inBanner = b.closest('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="privacy" i], [class*="privacy" i], [id*="pwa" i], [class*="pwa" i], [id*="install" i], [class*="install" i]');
+                if (dismissTexts.includes(t) && (t.length > 2 || inBanner) || (inBanner && (al.includes('close') || al.includes('dismiss')))) {
                     const r = b.getBoundingClientRect();
-                    if (r.width > 20 && r.height > 14) { try { b.click(); } catch (e) {} }
+                    if (r.width > 16 && r.height > 14) { try { b.click(); } catch (e) {} }
                 }
             }
-            for (const el of document.querySelectorAll('[id*="cookie" i], [class*="cookie-banner" i], [class*="consent-banner" i]')) {
-                if (getComputedStyle(el).position === 'fixed') el.style.display = 'none';
+            for (const el of document.querySelectorAll('div, section, aside')) {
+                const txt = (el.textContent || '').trim();
+                const st = getComputedStyle(el);
+                if ((st.position === 'fixed' || st.position === 'sticky') && /privacy & cookie|we use cookies|cookie preferences|install .* on your phone/i.test(txt) && txt.length < 700) {
+                    el.style.setProperty('display', 'none', 'important');
+                }
+                if (/^Install PragueKey on your phone/i.test(txt) && txt.length < 380) {
+                    el.style.setProperty('display', 'none', 'important');
+                }
             }
         }"""
     )
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(450)
 
     if cover_out is not None:
         page.screenshot(path=str(cover_out), type="png")
