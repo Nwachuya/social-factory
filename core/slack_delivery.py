@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -67,21 +69,42 @@ def lookup_softr_project_channel_id(
         return _SOFTR_CHANNEL_CACHE[cache_key]
 
     url = f"{SOFTR_API_BASE}/databases/{urllib.parse.quote(db_id)}/tables/{urllib.parse.quote(tbl_id)}/records?limit=100"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Softr-Api-Key": api_key,
-            "Accept": "application/json",
-            "User-Agent": "SocialFactory-SoftrSync/1.0",
-        },
-        method="GET",
-    )
+    headers = {
+        "Softr-Api-Key": api_key,
+        "Accept": "application/json",
+        "User-Agent": "SocialFactory-SoftrSync/1.0",
+    }
+    body: dict[str, Any] | None = None
     try:
+        req = urllib.request.Request(url, headers=headers, method="GET")
         with urllib.request.urlopen(req, timeout=15) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        print(f"[softr] lookup warning for {profile.project_id}: {exc}", file=sys.stderr)
-        return ""
+        if shutil.which("curl"):
+            try:
+                proc = subprocess.run(
+                    [
+                        "curl",
+                        "-fsSL",
+                        "--max-time",
+                        "15",
+                        "-H",
+                        f"Softr-Api-Key: {api_key}",
+                        "-H",
+                        "Accept: application/json",
+                        url,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                body = json.loads(proc.stdout)
+            except Exception as curl_exc:
+                print(f"[softr] lookup warning for {profile.project_id}: {exc} / curl: {curl_exc}", file=sys.stderr)
+                return ""
+        else:
+            print(f"[softr] lookup warning for {profile.project_id}: {exc}", file=sys.stderr)
+            return ""
 
     rows = body.get("data") or body.get("records") or []
     target_host = _normalize_origin_host(profile.site_origin)
