@@ -7,7 +7,7 @@ Covers all 5 PragueKey content types, each producing full-depth 95-120s (`230-27
   4. `events`        -> Upcoming English-friendly Prague events (`editorial_broll_roundup`, 4 events with full venue & visitor details, `immediate`)
   5. `tools`         -> Free statutory Czech calculators (`interactive_tool_demo` with in-DOM dropdowns & live inputs, `evergreen`)
 
-Dedicated Slack Channel: `#praguekey` (`C0D0TU1G5DW`, synced in Softr `HQ -> projects`).
+Dedicated Slack Channel: `#praguekey` (resolved live from Softr `HQ -> projects`).
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ INTERACTIVE_TOOLS: tuple[dict[str, Any], ...] = (
             "You can compare a Prague salary with a freelance rate by calculating what you keep each month. Start with the same amount on both sides so you can see the difference in deductions.\n\n"
             "On Prague Key dot com, open the free Zivno versus Employee Take-Home Calculator and enter a gross monthly figure such as ninety-five thousand Czech crowns.\n\n"
             "For a full-time Czech employment contract, your employer deducts income tax, social security, and public health insurance before your salary arrives, while also covering paid annual vacation days and statutory sick leave.\n\n"
-            "When you invoice a customer under a Czech trade licence, you handle your own contributions. Check which expense allowance applies to your work and which tax arrangement you qualify for.\n\n"
+            "Invoicing a customer under a Czech trade licence means you handle your own contributions. Check which expense allowance applies to your work and which tax arrangement you qualify for.\n\n"
             "Compare the two monthly estimates side by side. If you invoice for eleven months at that rate, your annual revenue is one million forty-five thousand crowns. Divide that by twelve to budget for a month without invoices. Allow for expenses you pay yourself, too.\n\n"
             "That side-by-side comparison lets you negotiate a contractor rate that genuinely compensates you for public holidays, vacation days, and self-paid social contributions before you sign an agreement.\n\n"
             "Visit Prague Key dot com or open the link in bio to compare your own Prague salary or contractor offer, and browse English-speaking Prague roles hiring without Czech fluency."
@@ -603,7 +603,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         s3 = (
             f"{furniture}At the viewing, ask which appliances you can keep and which ones belong to the current tenant. "
             "Check the address and unit number against the lease. You can look up the registered owner in the Czech Land Registry. "
-            "Ask when you’ll get the deposit back and how you’ll settle any outstanding bills. "
+            "Ask for the exact deposit return timeline and how final utility bills are settled. "
             "On move-in day, photograph the meter readings and record any damage with the owner. Keep a signed copy of that record."
         )
         s4 = (
@@ -706,7 +706,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             sal_spoken = f"Monthly pay is {'up to' if s_max else 'at least'} {_czk_words(s_max or s_min)}."
         else:
             sal_disp = "English Workplace"
-            sal_spoken = "Ask the recruiter for the monthly salary range when you apply."
+            sal_spoken = "Ask the recruiter for the monthly salary range during your application."
 
         mode = work_mode.casefold()
         if "remote" in mode:
@@ -723,13 +723,13 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             f"You’d work {_spoken_work_mode(work_mode)} under a {contract} agreement. "
             f"You’ll find this opening under Prague {int_to_words(p_num)} on the jobs page. {setup} "
             "You don’t need to speak Czech for this position. "
-            "When you discuss pay, ask which portion you earn each month and how much depends on a bonus. "
+            "During pay discussions, ask which portion you earn each month and how much depends on a bonus. "
             "You can estimate your take-home pay on Prague Key dot com. Enter your gross monthly salary and compare what you keep after tax and insurance."
         )
         visa_raw = str(jb.get("visa_sponsorship") or "").lower()
         if visa_raw == "employee_or_blue_card":
             visa_line = (
-                "If you need a Czech Employee Card or an E U Blue Card, ask which documents the employer will prepare and when you can start."
+                "If you need a Czech Employee Card or an E U Blue Card, ask which documents the employer will prepare and your earliest start date."
             )
         else:
             visa_line = (
@@ -907,7 +907,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             (
                 "cta",
                 "Use the link in bio to open Prague Key dot com and choose your district. You can compare the English descriptions with the Czech names on the menu. "
-                "When you order, show the server the Czech name of the dish you picked and ask about any ingredients you need to avoid.",
+                "At the table, show the server the Czech name of the dish you picked and ask about any ingredients you need to avoid.",
             )
         )
         headline = "Today's English Lunch Menus in Prague"
@@ -961,7 +961,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
                 "No Language Barrier": "You can attend without speaking Czech.",
             }.get(ev.get("language_tag"), "Check the organizer’s programme for language details.")
             ev_detail += " " + (
-                "Check whether you need to book a particular time or can arrive whenever you like.",
+                "Check whether you need to book a particular entry slot or can arrive at any hour.",
                 "If you’re meeting friends, agree on an entrance and leave time to find it.",
                 "Check whether you need to reserve a place even if you plan to pay at the door.",
                 "Allow time for the trip home and check the last tram on your route.",
@@ -1024,7 +1024,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
             elif s_max > 0:
                 pay_clause = f"You can earn up to {_czk_words(s_max)} per month."
             else:
-                pay_clause = "Ask about the monthly salary when you apply."
+                pay_clause = "Ask about the monthly salary during your application."
 
             at_comp = "" if comp.lower()[:18] in role_spoken.lower() else f" at {comp}"
             jb_sum = _speakify_inline_tokens(_clean_en_sentence(str(jb.get("summary_en") or ""), 150))
@@ -1050,7 +1050,7 @@ def build_praguekey_bundle(item: CandidateItem) -> dict[str, Any]:
         segments.append(
             (
                 "cta",
-                "When you compare salaries, check whether the employer includes bonuses in the figure. If you need a permit, ask about sponsorship and the start date. "
+                "While comparing salaries, check whether the employer includes bonuses in the figure. If you need a permit, ask about sponsorship and the start date. "
                 "Follow the link in bio to Prague Key dot com and choose a role to open the employer’s application page.",
             )
         )
@@ -1231,8 +1231,8 @@ PROFILE = ProjectProfile(
     brand_name="PragueKey",
     spoken_domain="Prague Key dot com",
     site_origin=SITE_ORIGIN,
-    slack_channel="C0D0TU1G5DW",  # #praguekey (synced in Softr HQ -> projects)
-    enabled=True,
+    slack_channel="praguekey",  # resolved live from Softr HQ -> projects (`slack_channel_id`)
+    enabled=False,
     active_platforms=("telegram", "instagram", "facebook", "x", "linkedin"),
     supported_content_types=("flats", "jobs", "lunch", "events", "tools"),
     domain_pronunciations={

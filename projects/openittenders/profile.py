@@ -1,4 +1,4 @@
-"""Open IT Tenders (`https://openittenders.com`) profile for Central Social Factory (`#openittenders` C0D0UMGN1EC).
+"""Open IT Tenders (`https://openittenders.com`) profile for Central Social Factory (`#openittenders`).
 
 Produces animated 9:16 Pexels B-roll reels (never plain scroll recordings):
   1. `single`  -> `editorial_broll_4scene` (4-scene tender deep-dive: Hook -> Deliverables -> Gates/Stack -> 3-Day Trial CTA)
@@ -324,7 +324,7 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
         s3_parts.append(f"The contracting authority accepts formal submissions until {spoken_deadline}.")
     s3 = " ".join(s3_parts)
     s4 = (
-        "When you start your three-day free trial on Open I T Tenders dot com, you get direct access to the contracting authority submission portal, "
+        "During your three-day free trial on Open I T Tenders dot com, you get direct access to the contracting authority submission portal, "
         f"every extracted deliverable and mandatory gate, and daily or Monday digest alerts matched to your agency across the United Kingdom, United States, Ireland, Canada, Australia, and Europe. {closer}"
     )
 
@@ -438,7 +438,7 @@ PROFILE = ProjectProfile(
     brand_name="Open IT Tenders",
     spoken_domain="Open I T Tenders dot com",
     site_origin=SITE_ORIGIN,
-    slack_channel="C0D0UMGN1EC",  # #openittenders (synced in Softr HQ -> projects)
+    slack_channel="openittenders",  # resolved live from Softr HQ -> projects (`slack_channel_id`)
     enabled=True,
     active_platforms=("youtube", "instagram", "facebook", "x", "linkedin"),
     supported_content_types=("tenders", "roundup"),

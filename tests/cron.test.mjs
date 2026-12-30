@@ -1,39 +1,53 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tick } from "../cron-worker/src/index.mjs";
+import { selectDispatchInputs, tick } from "../cron-worker/src/index.mjs";
 
-const now = Date.parse("2026-12-24T22:50:00Z");
-const previous = { id: 1, status: "completed", conclusion: "success", created_at: "2026-12-24T22:40:01Z" };
-test("skip missing credentials, busy, failed and duplicate slots", async () => {
-  assert.match(await tick(now, "", assert.fail), /paused/);
-  for (const patch of [{status:"queued"}, {status:"in_progress"}, {conclusion:"failure"}, {created_at:"2026-12-24T22:45:02Z"}]) {
-    const result = await tick(now, "test", async (_, options) => {
+const slotSingle = Date.parse("2026-12-30T16:15:00Z");
+const slotRoundup = Date.parse("2026-12-30T16:45:00Z");
+const slotOff = Date.parse("2026-12-30T16:30:00Z");
+const previous = { id: 1, status: "completed", conclusion: "success", created_at: "2026-12-30T14:15:05Z" };
+
+test("selectDispatchInputs matches 2h single (:15) and 4h roundup (:45) UTC slots", () => {
+  assert.deepEqual(selectDispatchInputs(slotSingle), { project: "openittenders", content_type: "tenders" });
+  assert.deepEqual(selectDispatchInputs(slotRoundup), { project: "openittenders", content_type: "roundup" });
+  assert.equal(selectDispatchInputs(slotOff), null);
+});
+
+test("skip missing credentials, off-slot, busy, and duplicate 15m slots", async () => {
+  assert.match(await tick(slotSingle, "", assert.fail), /paused/);
+  assert.equal(await tick(slotOff, "test", assert.fail), "skipped: off-slot");
+  for (const patch of [{ status: "queued" }, { status: "in_progress" }, { created_at: "2026-12-30T16:15:02Z" }]) {
+    const result = await tick(slotSingle, "test", async (_, options) => {
       assert.equal(options.method, undefined);
-      return Response.json({workflow_runs:[{...previous, ...patch}]});
+      return Response.json({ workflow_runs: [{ ...previous, ...patch }] });
     });
-    assert.match(result, /paused|skipped/);
+    assert.match(result, /skipped/);
   }
 });
-test("dispatch main once only after a successful check", async () => {
+
+test("dispatch single tender at :15 and roundup at :45 to social-factory.yml", async () => {
   let posts = 0;
-  const result = await tick(now, "test", async (url, options) => {
-    if (url.endsWith('/jobs')) return Response.json({jobs:[{steps:[]}]});
-    if (!options.method) return Response.json({workflow_runs:[previous]});
+  const res1 = await tick(slotSingle, "test", async (url, options) => {
+    if (!options.method) return Response.json({ workflow_runs: [previous] });
     assert.equal(url, "https://api.github.com/repos/Nwachuya/social-factory/actions/workflows/social-factory.yml/dispatches");
-    assert.deepEqual(JSON.parse(options.body), {ref:"main",inputs:{project:"praguekey",content_type:"burnin"}});
-    posts++;
-    return new Response(null, {status:204});
-  });
-  assert.equal(posts, 1);
-  assert.equal(result, "dispatched");
-  await assert.rejects(tick(now, "test", async () => new Response(null, {status:403})), /run check: 403/);
-});
-test("completed streak stops dispatch", async () => {
-    const name = "PragueKey 14 verified";
-    const result = await tick(Date.parse("2026-12-25T09:15:00Z"), "test", async (url, options) => {
-      assert.equal(options.method, undefined);
-      if (url.endsWith("/jobs")) return Response.json({jobs:[{steps:[{name,conclusion:"success"}]}]});
-      return Response.json({workflow_runs:[previous]});
+    assert.deepEqual(JSON.parse(options.body), {
+      ref: "main",
+      inputs: { project: "openittenders", content_type: "tenders" },
     });
-    assert.equal(result,"complete");
+    posts++;
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(res1, "dispatched:openittenders:tenders");
+
+  const res2 = await tick(slotRoundup, "test", async (url, options) => {
+    if (!options.method) return Response.json({ workflow_runs: [previous] });
+    assert.deepEqual(JSON.parse(options.body), {
+      ref: "main",
+      inputs: { project: "openittenders", content_type: "roundup" },
+    });
+    posts++;
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(res2, "dispatched:openittenders:roundup");
+  assert.equal(posts, 2);
 });

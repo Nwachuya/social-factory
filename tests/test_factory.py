@@ -64,8 +64,8 @@ class TestSocialFactoryCore(unittest.TestCase):
     def test_registry_has_openittenders_and_praguekey_on_distinct_channels(self) -> None:
         self.assertIn("openittenders", ALL_PROFILES)
         self.assertIn("praguekey", ALL_PROFILES)
-        self.assertEqual(ALL_PROFILES["openittenders"].slack_channel, "C0D0UMGN1EC")
-        self.assertEqual(ALL_PROFILES["praguekey"].slack_channel, "C0D0TU1G5DW")
+        self.assertEqual(ALL_PROFILES["openittenders"].slack_channel, "openittenders")
+        self.assertEqual(ALL_PROFILES["praguekey"].slack_channel, "praguekey")
 
     def test_central_ledger_deduplication_and_round_robin(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -90,19 +90,19 @@ class TestSocialFactoryCore(unittest.TestCase):
             brand_name="Open IT Tenders",
             spoken_domain="Open I T Tenders dot com",
             site_origin="https://openittenders.com",
-            slack_channel="C0D0UMGN1EC",
+            slack_channel="openittenders",
         )
         p2_dup = ProjectProfile(
             project_id="praguekey",
             brand_name="PragueKey",
             spoken_domain="Prague Key dot com",
             site_origin="https://praguekey.com",
-            slack_channel="C0D0UMGN1EC",
+            slack_channel="openittenders",
         )
         with self.assertRaises(ValueError):
             validate_profiles([p1, p2_dup])
 
-    def test_single_bot_resolves_and_auto_creates_per_project_channels(self) -> None:
+    def test_single_bot_resolves_softr_and_auto_creates_per_project_channels(self) -> None:
         fmat = ProjectProfile(
             project_id="findmeatool",
             brand_name="FindMeATool",
@@ -117,15 +117,21 @@ class TestSocialFactoryCore(unittest.TestCase):
             if method_name == "conversations.list":
                 return {"ok": True, "channels": []}
             if method_name == "conversations.create":
-                return {"ok": True, "channel": {"id": "C0222FMAT88", "name": "findmeatool"}}
+                return {"ok": True, "channel": {"id": "C_TEST_FMAT", "name": "findmeatool"}}
             return {"ok": True}
 
-        with mock.patch("core.slack_delivery._slack_api_call", side_effect=fake_slack_api):
-            tok1, ch1 = resolve_project_channel_id(OIT_PROFILE, environ={"SLACK_BOT_TOKEN": "xoxb-central"})
-            tok2, ch2 = resolve_project_channel_id(fmat, environ={"SLACK_BOT_TOKEN": "xoxb-central"})
+        with (
+            mock.patch("core.slack_delivery._slack_api_call", side_effect=fake_slack_api),
+            mock.patch(
+                "core.slack_delivery.lookup_softr_project_channel_id",
+                side_effect=lambda prof, **_: "C9999999999" if prof.project_id == "openittenders" else "",
+            ),
+        ):
+            tok1, ch1 = resolve_project_channel_id(OIT_PROFILE, environ={"SLACK_BOT_TOKEN": "mock-slack-token"})
+            tok2, ch2 = resolve_project_channel_id(fmat, environ={"SLACK_BOT_TOKEN": "mock-slack-token"})
 
-        self.assertEqual((tok1, ch1), ("xoxb-central", "C0D0UMGN1EC"))
-        self.assertEqual((tok2, ch2), ("xoxb-central", "C0222FMAT88"))
+        self.assertEqual((tok1, ch1), ("mock-slack-token", "C9999999999"))
+        self.assertEqual((tok2, ch2), ("mock-slack-token", "C_TEST_FMAT"))
         self.assertTrue(any(m == "conversations.join" for m, _ in calls))
         self.assertTrue(any(m == "conversations.create" for m, _ in calls))
 
@@ -333,7 +339,7 @@ class TestSocialFactoryCore(unittest.TestCase):
         failed = json.loads(build_failure_json(PK_PROFILE, reason="Blank frame", run_url="https://github.com/r/1"))
         self.assertEqual(failed["status"], "failed_qa")
         self.assertEqual(failed["project"], "praguekey")
-        self.assertEqual(failed["channel"], "C0D0TU1G5DW")
+        self.assertEqual(failed["channel"], "praguekey")
 
     def test_karaoke_chunk_grouping(self) -> None:
         words = [{"text": w, "offset_sec": i * 0.2, "duration_sec": 0.18} for i, w in enumerate(["Zero", "fee", "Prague", "flat", "open"])]

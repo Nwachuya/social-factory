@@ -263,7 +263,9 @@ def run_project_pipeline(
                 "slack_uploaded": uploaded,
                 "slack_file_id": bundle.get("slack_file_id"),
                 "measured_seconds": bundle.get("measured_seconds"),
-                "publish_json": json.loads(build_publish_json(profile, bundle, mgr_score=score_val)),
+                "publish_json": json.loads(
+                    build_publish_json(profile, bundle, mgr_score=score_val, resolved_channel=resolved_ch)
+                ),
                 "bundle_path": bundle.get("bundle_path"),
             }
 

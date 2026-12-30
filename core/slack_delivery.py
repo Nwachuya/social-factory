@@ -1,11 +1,12 @@
-"""Per-Project Dedicated Slack Channel Delivery (Powered by 1 Central `SLACK_BOT_TOKEN`).
+"""Per-Project Dedicated Slack Channel Delivery (Powered by 1 Central `SLACK_BOT_TOKEN` + Shared Softr `projects` Table).
 
 Architecture:
-  - Only ONE `SLACK_BOT_TOKEN` is stored centrally in `22_socialFactory`.
-  - Every enrolled project routes strictly to its own dedicated Slack channel
-    (`profile.slack_channel`, e.g. `#social-openittenders`, `#social-findmeatool`),
-    resolved by name via `conversations.list` (and auto-created via `conversations.create`
-    when enrolling a new project) or taken from an exact `C0...` ID / `slack_channel_env`.
+  - Only ONE `SLACK_BOT_TOKEN` is stored centrally in `social-factory`.
+  - Every enrolled project resolves its dedicated Slack channel ID (`slack_channel_id` / `DrFLG`)
+    live from the shared Softr `projects` table (`SOFTR_PROJECTS_DB_ID` / `SOFTR_PROJECTS_TABLE_ID`
+    authenticated via `SOFTR_API_KEY`), falling back to `profile.slack_channel` (name lookup via
+    `conversations.list` / `conversations.create`) when Softr has no channel ID set yet.
+  - Zero internal `C0...` Slack channel IDs are hardcoded in repository files.
   - Every message posted into a project's channel is pure parseable JSON carrying
     `"status": "approved"` (with MP4 attached) or `"status": "failed_qa"` (on 2x QA failure)
     so Make.com / n8n publishing workflows never fail `JSON.parse()` or mix brands.
@@ -26,6 +27,80 @@ from typing import Any, Mapping
 from projects.base import ProjectProfile
 
 CHANNEL_ID_RE = re.compile(r"^[CG][A-Z0-9]{8,}$")
+SOFTR_API_BASE = "https://tables-api.softr.io/api/v1"
+DEFAULT_SOFTR_PROJECTS_DB_ID = "eae1d514-354f-471f-ae32-819eb3fc9bb0"
+DEFAULT_SOFTR_PROJECTS_TABLE_ID = "VSd4odRhaztmy1"
+_SOFTR_CHANNEL_CACHE: dict[str, str] = {}
+
+
+def _normalize_origin_host(url: str) -> str:
+    raw = str(url or "").strip().lower()
+    if not raw:
+        return ""
+    if "://" not in raw:
+        raw = f"https://{raw}"
+    parsed = urllib.parse.urlparse(raw)
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    path = parsed.path.rstrip("/")
+    return f"{host}{path}" if path else host
+
+
+def lookup_softr_project_channel_id(
+    profile: ProjectProfile,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> str:
+    """Resolve `profile`'s `slack_channel_id` (`DrFLG`) live from the shared Softr `projects` table."""
+    env = environ if environ is not None else os.environ
+    api_key = str(env.get("SOFTR_API_KEY") or "").strip()
+    if not api_key:
+        return ""
+    db_id = str(env.get("SOFTR_PROJECTS_DB_ID") or DEFAULT_SOFTR_PROJECTS_DB_ID).strip()
+    tbl_id = str(env.get("SOFTR_PROJECTS_TABLE_ID") or DEFAULT_SOFTR_PROJECTS_TABLE_ID).strip()
+    if not db_id or not tbl_id:
+        return ""
+
+    cache_key = f"{db_id}:{tbl_id}:{profile.project_id.lower()}"
+    if cache_key in _SOFTR_CHANNEL_CACHE:
+        return _SOFTR_CHANNEL_CACHE[cache_key]
+
+    url = f"{SOFTR_API_BASE}/databases/{urllib.parse.quote(db_id)}/tables/{urllib.parse.quote(tbl_id)}/records?limit=100"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Softr-Api-Key": api_key,
+            "Accept": "application/json",
+            "User-Agent": "SocialFactory-SoftrSync/1.0",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"[softr] lookup warning for {profile.project_id}: {exc}", file=sys.stderr)
+        return ""
+
+    rows = body.get("data") or body.get("records") or []
+    target_host = _normalize_origin_host(profile.site_origin)
+    target_slug = re.sub(r"[^a-z0-9]", "", profile.project_id.lower())
+    target_brand = re.sub(r"[^a-z0-9]", "", profile.brand_name.lower())
+
+    for row in rows:
+        fields = row.get("fields") or {}
+        ch_val = str(fields.get("DrFLG") or fields.get("slack_channel_id") or "").strip()
+        if not ch_val:
+            continue
+        row_site = _normalize_origin_host(str(fields.get("QrBNp") or fields.get("website") or ""))
+        row_name = re.sub(r"[^a-z0-9]", "", str(fields.get("ZxvbK") or fields.get("name") or "").lower())
+        if (target_host and row_site and row_site == target_host) or (
+            row_name and row_name in {target_slug, target_brand}
+        ):
+            _SOFTR_CHANNEL_CACHE[cache_key] = ch_val
+            return ch_val
+    return ""
 
 
 def _slack_api_call(
@@ -96,11 +171,12 @@ def resolve_project_channel_id(
     auto_create: bool = True,
     environ: Mapping[str, str] | None = None,
 ) -> tuple[str, str]:
-    """Return `(bot_token, resolved_channel_id)` for `profile`'s dedicated Slack channel (zero per-project env vars)."""
+    """Return `(bot_token, resolved_channel_id)` for `profile`'s dedicated Slack channel (Softr `projects` table first)."""
     env = environ if environ is not None else os.environ
     token = str(env.get("SLACK_BOT_TOKEN") or "").strip()
 
-    configured = str(profile.slack_channel or "").strip()
+    softr_ch = lookup_softr_project_channel_id(profile, environ=env)
+    configured = softr_ch or str(profile.slack_channel or "").strip()
     if not configured:
         raise ValueError(f"Project '{profile.project_id}' has no dedicated slack_channel configured.")
 
@@ -171,6 +247,7 @@ def build_publish_json(
     bundle: dict[str, Any],
     *,
     mgr_score: int = 5,
+    resolved_channel: str = "",
 ) -> str:
     """Build pure parseable JSON (`status: "approved"`) with explicit content_type & delivery routing metadata."""
     caps = dict(bundle.get("captions") or {})
@@ -179,7 +256,7 @@ def build_publish_json(
         "status": "approved",
         "project": profile.project_id,
         "brand": profile.brand_name,
-        "channel": profile.slack_channel,
+        "channel": resolved_channel or profile.slack_channel,
         "content_type": str(bundle.get("content_type") or "general"),
         "format": str(bundle.get("video_format") or "editorial_broll_4scene"),
         "kind": str(bundle.get("kind") or "single"),
@@ -209,13 +286,14 @@ def build_failure_json(
     *,
     reason: str,
     run_url: str = "",
+    resolved_channel: str = "",
 ) -> str:
     """Build pure parseable JSON (`status: "failed_qa"`) so Make/n8n JSON parsers never crash."""
     payload = {
         "status": "failed_qa",
         "project": profile.project_id,
         "brand": profile.brand_name,
-        "channel": profile.slack_channel,
+        "channel": resolved_channel or profile.slack_channel,
         "reason": reason,
         "run_url": run_url,
     }
@@ -232,7 +310,7 @@ def upload_approved_reel(
 ) -> tuple[bool, str]:
     """Upload MP4 + raw parseable `status: approved` JSON to `profile`'s dedicated Slack channel."""
     token, channel_id = resolve_project_channel_id(profile, auto_create=True, environ=environ)
-    publish_json = build_publish_json(profile, bundle, mgr_score=mgr_score)
+    publish_json = build_publish_json(profile, bundle, mgr_score=mgr_score, resolved_channel=channel_id)
     if not token or not channel_id or not mp4_path.exists():
         print(
             f"[slack] skipping upload for {profile.project_id} (token={bool(token)} channel={channel_id!r} mp4={mp4_path.exists()})",
@@ -305,7 +383,7 @@ def post_double_failure_alert(
     token, channel_id = resolve_project_channel_id(profile, auto_create=True, environ=environ)
     if not token or not channel_id:
         return False
-    msg_json = build_failure_json(profile, reason=reason, run_url=run_url)
+    msg_json = build_failure_json(profile, reason=reason, run_url=run_url, resolved_channel=channel_id)
     try:
         res = _slack_api_call(
             "chat.postMessage",
