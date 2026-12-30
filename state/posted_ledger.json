@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "last_project": "praguekey",
+  "last_project": "openittenders",
   "posted": {
     "openittenders": {
       "uk-fts-gb-design-print-and-postage-garden-waste-permits-354fe71e": {
@@ -27,6 +27,11 @@
         "url": "https://openittenders.com/tender/uk-cf-gb-gb-middlesbrough-curriculum-management-system-a06afe0f/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2026-12-25T00:57:27.829047+00:00"
+      },
+      "uk-fts-gb-peaks-plains-asset-management-system-replacement-9018d190": {
+        "url": "https://openittenders.com/tender/uk-fts-gb-peaks-plains-asset-management-system-replacement-9018d190/",
+        "kind": "tenders:editorial_broll_4scene",
+        "posted_at": "2026-12-30T16:37:47.356743+00:00"
       }
     },
     "praguekey": {
