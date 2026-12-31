@@ -67,6 +67,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-e-ffective-governance-project-bdris-citizen-portal-17b01b56/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2026-12-31T06:25:03.713197+00:00"
+      },
+      "roundup-ca-2026-12-31": {
+        "url": "https://openittenders.com/region/ca/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2026-12-31T08:55:17.595791+00:00"
       }
     },
     "praguekey": {
