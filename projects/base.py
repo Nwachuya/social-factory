@@ -110,3 +110,4 @@ class ProjectProfile:
     fetch_candidates: Callable[[set[str], str], list[CandidateItem]] = lambda _posted, _ctype="auto": []
     build_bundle: Callable[[CandidateItem], dict[str, Any]] = lambda _item: {}
     on_approved_hook: Callable[[CandidateItem, dict[str, Any]], None] | None = None
+    write_copy: Callable[[CandidateItem, dict[str, Any]], dict[str, Any]] | None = None

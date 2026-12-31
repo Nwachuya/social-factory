@@ -171,6 +171,137 @@ class TestSocialFactoryCore(unittest.TestCase):
         self.assertEqual(pub["content_type"], "tenders")
         self.assertIn("youtube", pub["platforms"])
 
+        # Verify title cleaner fixes broken 'E-ffective' without destroying 'cloud-hosted'
+        from projects.openittenders.writer import clean_procurement_title, write_openittenders_copy
+
+        self.assertEqual(
+            clean_procurement_title("E-ffective Governance Project - Cloud-Hosted BDRIS Citizen Portal"),
+            "Effective Governance Project: Cloud-Hosted BDRIS Citizen Portal",
+        )
+
+        # Verify AI Writer + Independent Editor pipeline updates bundle & blocks mid-parenthesis chopping
+        roundup_item = CandidateItem(
+            item_key="roundup-uk-2026-12-31",
+            slug="roundup-uk-2026-12-31",
+            title="Open UK Public IT Contracts Accepting Proposals",
+            url="https://openittenders.com/region/uk/",
+            content_type="tenders_roundup",
+            video_format="editorial_broll_roundup",
+            kind="roundup",
+            valid_until="2027-01-07T23:59:00Z",
+            meta={
+                "market": "UK",
+                "tenders": [
+                    {
+                        "region": "UK",
+                        "title": "E-ffective Governance Citizen Portal",
+                        "buyer": {"name": "Cabinet Office"},
+                        "budget": {"amount": 400000, "currency": "GBP"},
+                        "deadline_at": "2027-01-18",
+                        "days_remaining": 18,
+                        "summary": "Cloud-hosted citizen governance portal replacement.",
+                    },
+                    {
+                        "region": "UK",
+                        "title": "Enterprise Cloud Data Platform",
+                        "buyer": {"name": "NHS Central East"},
+                        "budget": {"amount": 650000, "currency": "GBP"},
+                        "deadline_at": "2027-01-22",
+                        "days_remaining": 22,
+                        "summary": "Managed data engineering and clinical analytics platform.",
+                    },
+                    {
+                        "region": "UK",
+                        "title": "Managed Cybersecurity SOC Monitoring",
+                        "buyer": {"name": "Transport for Greater Manchester"},
+                        "budget": {"amount": 320000, "currency": "GBP"},
+                        "deadline_at": "2027-01-25",
+                        "days_remaining": 25,
+                        "summary": "Continuous security operations monitoring and incident response.",
+                    },
+                ],
+            },
+        )
+        base_roundup = build_openittenders_bundle(roundup_item)
+        self.assertEqual(base_roundup["caption"].count("("), base_roundup["caption"].count(")"))
+
+        calls_seen: list[str] = []
+
+        def fake_llm_client(prompt, *, exclude_model="", used_models=None, **kwargs):
+            if exclude_model:
+                calls_seen.append("editor")
+                if used_models is not None:
+                    used_models.append("model-editor")
+                return {"decision": "APPROVED", "notes": "Clean factual match and balanced captions."}
+            calls_seen.append("writer")
+            if used_models is not None:
+                used_models.append("model-writer")
+            return {
+                "clean_headline": "Three Open UK Public IT Contracts Accepting Proposals",
+                "card_titles": [
+                    "Effective Governance Citizen Portal",
+                    "Enterprise Cloud Data Platform",
+                    "Managed Cybersecurity Operations Monitoring",
+                ],
+                "card_summaries": [
+                    "Cloud-hosted citizen governance web portal replacement and migration.",
+                    "Managed clinical analytics and cloud data engineering services.",
+                    "Continuous security operations monitoring and threat response.",
+                ],
+                "scenes": {
+                    "cover": (
+                        "Three funded public technology contracts are open in the United Kingdom for software, cloud, "
+                        "cybersecurity, and data consultancies ready to submit proposals on official buyer portals. "
+                        "Reviewing the extracted technical scope and eligibility rules upfront lets your commercial leads "
+                        "focus bid hours on contracts that fit your delivery credentials."
+                    ),
+                    "item_1": (
+                        "Number one, Cabinet Office has opened a contract for the Effective Governance Citizen Portal, "
+                        "valued at four hundred thousand pounds, with formal submissions closing on January eighteenth, "
+                        "twenty twenty-seven. The authority seeks a supplier to design, host, and support a modern citizen "
+                        "governance web application with accessible public workflows."
+                    ),
+                    "item_2": (
+                        "Number two, N H S Central East has published an Enterprise Cloud Data Platform tender valued at "
+                        "six hundred and fifty thousand pounds, closing on January twenty-second, twenty twenty-seven. "
+                        "The buyer requires cloud data engineering, reporting pipelines, and governance controls across "
+                        "regional healthcare operations."
+                    ),
+                    "item_3": (
+                        "Number three, Transport for Greater Manchester seeks Managed Cybersecurity Operations Monitoring "
+                        "valued at three hundred and twenty thousand pounds, closing on January twenty-fifth, twenty "
+                        "twenty-seven. The scope covers continuous threat detection, log analysis, and incident response "
+                        "across regional transport networks."
+                    ),
+                    "cta": (
+                        "On Open I T Tenders dot com, you can start your three-day free trial to inspect every extracted "
+                        "deliverable, mandatory security certification, and direct buyer submission link across the United "
+                        "Kingdom, United States, Ireland, Canada, Australia, and Europe."
+                    ),
+                },
+                "caption_lines": [
+                    "3 Open UK Public IT Contracts Accepting Proposals",
+                    "Cabinet Office (GBP 400,000) · NHS Central East (GBP 650,000)",
+                    "Full briefs at openittenders.com (link in bio)",
+                ],
+                "x_post": "3 Open UK Public IT Contracts:\nCabinet Office (GBP 400,000) · NHS Central East (GBP 650,000) · TfGM (GBP 320,000)",
+                "linkedin_post": "Three UK public-sector IT tenders are open for software, data, and cybersecurity suppliers across Cabinet Office (GBP 400,000), NHS Central East (GBP 650,000), and Transport for Greater Manchester (GBP 320,000).",
+                "youtube_title": "3 Open UK Public IT Contracts Accepting Bids (UK Public IT Tenders)",
+            }
+
+        ai_bundle = write_openittenders_copy(
+            roundup_item,
+            base_roundup,
+            mgr_rules=OIT_PROFILE.mgr_rules,
+            domain_pronunciations=OIT_PROFILE.domain_pronunciations,
+            client=fake_llm_client,
+        )
+        self.assertEqual(calls_seen, ["writer", "editor"])
+        self.assertEqual(ai_bundle["copy_review"]["writer"], "model-writer")
+        self.assertEqual(ai_bundle["copy_review"]["editor"], "model-editor")
+        self.assertEqual(ai_bundle["stage_spec"]["cards"][0]["title"], "Effective Governance Citizen Portal")
+        self.assertEqual(ai_bundle["caption"].count("("), ai_bundle["caption"].count(")"))
+
     def test_praguekey_all_5_content_types_and_delivery_tags(self) -> None:
         # 1. Zero-fee Flat (4-scene B-roll + photo)
         flat_item = CandidateItem(

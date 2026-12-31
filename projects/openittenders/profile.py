@@ -60,12 +60,14 @@ CLOSERS = (
 
 
 def _clean_spoken_title(title: str, buyer: str = "") -> str:
-    t = (title or "").replace("_", " ").replace("&amp;", "and").replace("&", "and").replace("—", " ").strip()
+    t = (title or "").replace("_", " ").replace("&amp;", "and").replace("&", "and").replace("—", " - ").strip()
+    t = re.sub(r"\b([Ee])-([fF]fective)\b", "Effective", t)
     t = re.sub(r"^[A-Z]{2}-[A-Za-z\s]{2,28}:\s*", "", t)
     t = re.sub(r"^(?:[A-Za-z]{1,6}[-/\s]?\d[\w/-]*|\d[\w/-]{3,})\s*(?:[-:/–—]\s*|\s+)", "", t)
     if buyer and len(buyer.strip()) >= 4:
         t = re.sub(rf"\s+(?:for|by|at|with|-|–|—)\s+{re.escape(buyer.strip())}\s*$", "", t, flags=re.IGNORECASE)
-    t = re.sub(r"\s*[-–—]+\s*", " ", t)
+    # Only replace spaced separator dashes (` - `, ` – `), never intra-word hyphens (`cloud-hosted`, `multi-year`)
+    t = re.sub(r"\s+[-–—]+\s+", " ", t)
     t = re.sub(r"\s+", " ", t).strip(" -:;")
     return t or "Public Sector Software and Cloud Contract"
 
@@ -137,7 +139,7 @@ def fetch_openittenders_candidates(posted_keys: set[str], content_type: str = "a
                 continue
             m_pool = [t for t in tenders if str(t.get("region") or "").upper() == mkt]
             if len(m_pool) >= 3:
-                picked_t = m_pool[:4] if len(m_pool) >= 4 else m_pool[:3]
+                picked_t = m_pool[:3]
                 candidates.append(
                     CandidateItem(
                         item_key=rkey,
@@ -184,8 +186,8 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
     if item.video_format == "editorial_broll_roundup":
         mkt = str(item.meta["market"]).upper()
         m_label, m_spoken, pexels_q = REGION_META.get(mkt, ("Public Sector", "the public sector", ("modern software office",)))
-        t_list = item.meta["tenders"][:4]
-        leads = ("First", "Second", "Third", "Fourth")
+        t_list = item.meta["tenders"][:3]
+        leads = ("First", "Second", "Third")
         segments: list[tuple[str, str]] = [
             (
                 "cover",
@@ -233,8 +235,14 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
             )
         )
         headline = f"Open {m_label} Public IT Contracts Accepting Bids"
-        teaser_line = " · ".join(f"{c['teaser_left']} ({c['teaser_right']})" for c in cards)
-        unified = f"{truncate_word_boundary(headline, 86)}\n{truncate_word_boundary(teaser_line, 124)}\nFull briefs at openittenders.com (link in bio)"
+        teaser_entries: list[str] = []
+        for c in cards:
+            entry = f"{c['teaser_left']} ({c['teaser_right']})"
+            candidate_line = " · ".join([*teaser_entries, entry])
+            if len(candidate_line) <= 132:
+                teaser_entries.append(entry)
+        teaser_line = " · ".join(teaser_entries) if teaser_entries else f"{cards[0]['teaser_left']} ({cards[0]['teaser_right']})"
+        unified = f"{truncate_word_boundary(headline, 86)}\n{teaser_line}\nFull briefs at openittenders.com (link in bio)"
         stage_spec = {
             "top_tag": f"{m_label.upper()} ROUNDUP",
             "cover_kicker": f"{m_label.upper()} PUBLIC IT TENDERS",
@@ -314,7 +322,7 @@ def build_openittenders_bundle(item: CandidateItem) -> dict[str, Any]:
     if not scope_body:
         scope_body = f"The contracting authority is soliciting qualified supplier proposals covering implementation, delivery milestones, and support for {clean_title}."
     s2 = (
-        f"Inside the tender scope, {scope_body} "
+        f"The technical scope covers {scope_body[0].lower() + scope_body[1:] if len(scope_body) > 1 and not scope_body[:2].isupper() else scope_body} "
         "Reading the structured deliverable summary first lets your bid and engineering leads verify technical fit before downloading a multi-part procurement archive."
     )
     s3_parts = [
@@ -433,6 +441,17 @@ OIT_VISUALS = BrandVisuals(
     cta_ink="#0b0f17",
 )
 
+def _write_openittenders_copy(item: CandidateItem, visual_bundle: dict[str, Any]) -> dict[str, Any]:
+    from projects.openittenders.writer import write_openittenders_copy
+
+    return write_openittenders_copy(
+        item,
+        visual_bundle,
+        mgr_rules=PROFILE.mgr_rules,
+        domain_pronunciations=PROFILE.domain_pronunciations,
+    )
+
+
 PROFILE = ProjectProfile(
     project_id="openittenders",
     brand_name="Open IT Tenders",
@@ -463,12 +482,13 @@ PROFILE = ProjectProfile(
         forbidden_regex=OPSEC_FORBIDDEN_RE,
         ai_rubric_instructions=(
             "VALID APPROVED VARIATIONS (never deduct points for these):\n"
-            "- 4-scene single tender (with or without disclosed budget) and 4-contract market roundup.\n"
+            "- 4-scene single tender (with or without disclosed budget) and 3-contract market roundup across UK, US, CA, IE, AU, and EU.\n"
+            "- CURRENCY REPRESENTATION EQUIVALENCE: On screen cards and written captions use currency codes and digits (e.g. 'GBP 61,818', 'USD 450,000', 'EUR 300,000', 'CAD 250,000', 'AUD 500,000'), while the spoken Voiceover Script spells the exact same number out in English words ('sixty-one thousand eight hundred and eighteen pounds', 'four hundred and fifty thousand U S dollars', 'three hundred thousand euros'). These representations are 100% equivalent — NEVER penalize or reject for screen currency ticker vs spoken currency words when the numeric amount matches!\n"
             "- Note: Writing bare brand domain 'openittenders.com (link in bio)' on the final line of Unified Caption is REQUIRED and must NEVER be treated as a leaked URL (only full 'http://' or 'https://' links are forbidden in Unified Caption).\n"
             "STRICT REJECTION DEFECTS (score 1-3, decision='REJECTED' ONLY if present):\n"
             "1. Non-English tender words (German, French, Dutch, Welsh, etc.).\n"
-            "2. Mid-word truncation or cut-off sentence.\n"
-            "3. Raw procurement reference codes, underscores, or unexpanded currency tickers ('GBP') in voiceover.\n"
+            "2. Mid-word truncation, unclosed parenthesis, or cut-off sentence.\n"
+            "3. Raw procurement reference codes, underscores, or unexpanded currency tickers ('GBP') left inside the spoken Voiceover Script.\n"
             "4. Tech-stack/backend OpSec disclosure, outbound buyer portal URL leaked, or prescriptive Go/No-Go verdict.\n"
             "5. Missing 3-day free trial CTA, or full 'https://' link placed inside Unified Caption.\n"
             "If none of these 5 defects exist, APPROVE with score 4 or 5."
@@ -476,4 +496,5 @@ PROFILE = ProjectProfile(
     ),
     fetch_candidates=fetch_openittenders_candidates,
     build_bundle=build_openittenders_bundle,
+    write_copy=_write_openittenders_copy,
 )

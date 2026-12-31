@@ -73,6 +73,9 @@ def call_llm_json(
     temperature: float = 0.25,
     timeout_sec: int = 15,
     environ: Mapping[str, str] | None = None,
+    exclude_model: str = "",
+    used_models: list[str] | None = None,
+    schema: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Call configured LLM slots in order and return a parsed JSON dict (or None)."""
     slots = build_provider_slots(environ)
@@ -80,6 +83,8 @@ def call_llm_json(
     dead_keys: set[tuple[str, str]] = set()
 
     for provider, api_key, model in slots:
+        if model == exclude_model:
+            continue
         if (provider, model) in dead_models or (provider, api_key) in dead_keys:
             continue
         try:
@@ -96,6 +101,8 @@ def call_llm_json(
                         "temperature": temperature,
                     },
                 }
+                if schema:
+                    payload["generationConfig"]["responseJsonSchema"] = schema
                 headers = {"Content-Type": "application/json"}
             else:
                 url = "https://api.groq.com/openai/v1/chat/completions"
@@ -110,6 +117,11 @@ def call_llm_json(
                     "Content-Type": "application/json",
                     "User-Agent": "SocialFactory-Core/1.0",
                 }
+                if schema:
+                    payload["response_format"] = {
+                        "type": "json_schema",
+                        "json_schema": {"name": "social_factory_copy", "strict": True, "schema": schema},
+                    }
 
             req = urllib.request.Request(
                 url,
@@ -128,6 +140,8 @@ def call_llm_json(
 
             parsed = extract_json_object(text)
             if parsed is not None:
+                if used_models is not None:
+                    used_models.append(model)
                 return parsed
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):

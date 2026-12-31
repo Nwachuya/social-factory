@@ -56,9 +56,12 @@ def produce_once_for_item(
     out_root: Path,
     theme: str = "auto",
     skip_video: bool = False,
+    prepared: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Render the candidate's designated format (4-scene B-roll, Top-N B-roll roundup, or interactive tool demo)."""
-    bundle = profile.build_bundle(item)
+    bundle = prepared if prepared is not None else profile.build_bundle(item)
+    if profile.write_copy and not bundle.get("copy_review") and not skip_video:
+        bundle = profile.write_copy(item, bundle)
     item_dir = out_root / profile.project_id / item.slug
     item_dir.mkdir(parents=True, exist_ok=True)
 
@@ -178,6 +181,11 @@ def run_project_pipeline(
         if not (skip_video or not needs_live_dom or verify_live_page_http(cand.url, profile.web_flow.invalid_h1_substrings)):
             continue
         fallback_pool.append(cand)
+        if profile.write_copy and not dry_run:
+            verified_pool.append(cand)
+            if len(verified_pool) >= max_attempts:
+                break
+            continue
         pre_errs, _ = run_hard_qa(
             profile.build_bundle(cand),
             profile.mgr_rules,
@@ -199,12 +207,27 @@ def run_project_pipeline(
 
     for attempt_idx, item in enumerate(verified_pool[:max_attempts], start=1):
         last_item = item
+        prepared = None
+        if profile.write_copy and not dry_run:
+            try:
+                prepared = profile.write_copy(item, profile.build_bundle(item))
+            except ValueError as exc:
+                last_verdict = {
+                    "decision": "REJECTED",
+                    "score": 1,
+                    "provider": "copy-editor",
+                    "notes": str(exc),
+                    "hard_failures": [str(exc)],
+                }
+                print(f"[factory] {profile.project_id} copy blocked before rendering ({item.slug}): {exc}", file=sys.stderr)
+                continue
         bundle = produce_once_for_item(
             profile,
             item,
             out_root=out_root,
             theme=theme,
             skip_video=skip_video,
+            prepared=prepared,
         )
         verdict = evaluate_bundle(
             profile,
@@ -263,6 +286,7 @@ def run_project_pipeline(
                 "slack_uploaded": uploaded,
                 "slack_file_id": bundle.get("slack_file_id"),
                 "measured_seconds": bundle.get("measured_seconds"),
+                "copy_review": bundle.get("copy_review"),
                 "publish_json": json.loads(
                     build_publish_json(profile, bundle, mgr_score=score_val, resolved_channel=resolved_ch)
                 ),
