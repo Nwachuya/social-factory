@@ -82,6 +82,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-ddat26451-the-provision-of-a-patent-register-809ef9b1/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2026-12-31T12:24:22.332324+00:00"
+      },
+      "roundup-au-2026-12-31": {
+        "url": "https://openittenders.com/region/au/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2026-12-31T12:55:58.719924+00:00"
       }
     },
     "praguekey": {
