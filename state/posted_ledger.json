@@ -117,6 +117,11 @@
         "url": "https://openittenders.com/region/ca/",
         "kind": "tenders_roundup:editorial_broll_roundup",
         "posted_at": "2027-01-01T08:53:49.460281+00:00"
+      },
+      "roundup-au-2027-01-01": {
+        "url": "https://openittenders.com/region/au/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2027-01-01T12:53:03.706095+00:00"
       }
     },
     "praguekey": {
