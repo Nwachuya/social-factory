@@ -102,6 +102,11 @@
         "url": "https://openittenders.com/region/uk/",
         "kind": "tenders_roundup:editorial_broll_roundup",
         "posted_at": "2027-01-01T00:52:17.284210+00:00"
+      },
+      "roundup-us-2027-01-01": {
+        "url": "https://openittenders.com/region/us/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2027-01-01T04:52:18.622727+00:00"
       }
     },
     "praguekey": {
