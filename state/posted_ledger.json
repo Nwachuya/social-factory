@@ -97,6 +97,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-financial-transactions-data-2877f705/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2026-12-31T20:24:55.638987+00:00"
+      },
+      "roundup-uk-2027-01-01": {
+        "url": "https://openittenders.com/region/uk/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2027-01-01T00:52:17.284210+00:00"
       }
     },
     "praguekey": {
