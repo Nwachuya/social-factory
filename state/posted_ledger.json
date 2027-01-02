@@ -152,6 +152,11 @@
         "url": "https://openittenders.com/tender/us-sam-us-request-for-information-rfi-enterprise-agreements-service-629defb7/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2027-01-02T02:23:44.785025+00:00"
+      },
+      "roundup-us-2027-01-02": {
+        "url": "https://openittenders.com/region/us/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2027-01-02T04:53:47.138268+00:00"
       }
     },
     "praguekey": {
