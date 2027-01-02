@@ -142,6 +142,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-scc-cm-social-care-case-management-consultancy-e813e3a0/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2027-01-01T22:34:53.441832+00:00"
+      },
+      "roundup-uk-2027-01-02": {
+        "url": "https://openittenders.com/region/uk/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2027-01-02T00:54:13.450366+00:00"
       }
     },
     "praguekey": {
