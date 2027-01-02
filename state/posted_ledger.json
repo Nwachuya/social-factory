@@ -162,6 +162,11 @@
         "url": "https://openittenders.com/tender/uk-fts-gb-contract-for-the-design-development-migration-hosting-c2eeadfe/",
         "kind": "tenders:editorial_broll_4scene",
         "posted_at": "2027-01-02T06:27:21.412203+00:00"
+      },
+      "roundup-ca-2027-01-02": {
+        "url": "https://openittenders.com/region/ca/",
+        "kind": "tenders_roundup:editorial_broll_roundup",
+        "posted_at": "2027-01-02T09:04:51.132985+00:00"
       }
     },
     "praguekey": {
